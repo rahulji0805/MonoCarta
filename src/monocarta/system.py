@@ -13,6 +13,7 @@ from monocarta.evaluate import Trajectory
 from monocarta.features import FeatureExtractor, OrbExtractor
 from monocarta.geometry import invert_pose
 from monocarta.initializer import Initializer, InitializerConfig, TwoViewResult
+from monocarta.loop import LoopCloser, LoopConfig
 from monocarta.map import NO_POINT, KeyFrame, SlamMap, TrackedFrame
 from monocarta.mapper import LocalMapper, MapperConfig, optimize_map
 from monocarta.matching import DescriptorMatcher, Matcher
@@ -63,6 +64,7 @@ class Slam:
         initializer_config: InitializerConfig | None = None,
         tracker_config: TrackerConfig | None = None,
         mapper_config: MapperConfig | None = None,
+        loop_config: LoopConfig | None = None,
         keep_images: bool = False,
     ) -> None:
         self.camera = camera
@@ -72,6 +74,7 @@ class Slam:
         self.initializer = Initializer(camera, matcher, initializer_config or InitializerConfig())
         self.tracker = Tracker(camera, matcher, self.tracker_config)
         self.mapper = LocalMapper(camera, matcher, mapper_config or MapperConfig())
+        self.loop_closer = LoopCloser(camera, matcher, loop_config or LoopConfig())
         self.mapper.on_keyframe_removed = self._reattach_frames
         self.keep_images = keep_images
         self.map = SlamMap()
@@ -169,6 +172,10 @@ class Slam:
             return False
         keyframe = self.map.add_keyframe(current, image)
         self.mapper.process(self.map, keyframe)
+        if self.loop_closer.config.enabled:
+            scale_before = keyframe.scale
+            if self.loop_closer.process(self.map, self.mapper, keyframe):
+                self.tracker.velocity[:3, 3] *= keyframe.scale / scale_before
         # Mapping refined the pose and added points; tracking continues from the result.
         current.T_cw = keyframe.T_cw.copy()
         current.point_ids = keyframe.point_ids.copy()
@@ -191,6 +198,7 @@ class Slam:
         self.map = SlamMap()
         self.records = [_FrameRecord(r.timestamp, None, None) for r in self.records]
         self.initializer.restart(current)
+        self.loop_closer = LoopCloser(self.camera, self.matcher, self.loop_closer.config)
         self.reference = None
         self.status = Status.INITIALIZING
 
@@ -229,6 +237,7 @@ def build_slam(config: dict[str, Any], keep_images: bool = False) -> Slam:
         InitializerConfig(**{"seed": seed, **config.get("initializer", {})}),
         TrackerConfig(**{"seed": seed, **config.get("tracker", {})}),
         MapperConfig(**config.get("mapper", {})),
+        LoopConfig(**{"seed": seed, **config.get("loop", {})}),
         keep_images=keep_images,
     )
 

@@ -68,6 +68,7 @@ def main() -> None:
     print(f"time per frame   {np.mean(times):.1f} ms mean, {np.median(times):.1f} ms median")
     if slam.mapper.ba_times_ms:
         print(f"local BA         {np.mean(slam.mapper.ba_times_ms):.1f} ms per keyframe")
+    print(f"loops closed     {len(slam.loop_closer.closed)}")
     print(f"trajectory       {output / 'trajectory.txt'}")
 
 

@@ -59,8 +59,8 @@ class LocalMapper:
         for neighbour in neighbours[: self.config.triangulation_neighbours]:
             self._triangulate_with(slam_map, keyframe, neighbour)
         for neighbour in neighbours[: self.config.fuse_neighbours]:
-            self._fuse(slam_map, source=keyframe, target=neighbour)
-            self._fuse(slam_map, source=neighbour, target=keyframe)
+            self.fuse(slam_map, source=keyframe, target=neighbour)
+            self.fuse(slam_map, source=neighbour, target=keyframe)
         if self.config.enable_ba:
             start = time.perf_counter()
             self.local_bundle_adjustment(slam_map, keyframe)
@@ -108,7 +108,7 @@ class LocalMapper:
         a.point_ids[rows[good]] = ids
         b.point_ids[cols[good]] = ids
 
-    def _fuse(self, slam_map: SlamMap, source: KeyFrame, target: KeyFrame) -> None:
+    def fuse(self, slam_map: SlamMap, source: KeyFrame, target: KeyFrame) -> None:
         """Find the points of `source` in `target`: add observations and merge duplicates."""
         ids = np.setdiff1d(source.point_ids[source.tracked], target.point_ids)
         pixels, sizes, visible = predict_view(

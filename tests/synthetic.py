@@ -120,3 +120,27 @@ def image_of(frame: int) -> np.ndarray:
     image = np.zeros((CAMERA.height, CAMERA.width, 3), np.uint8)
     image[0, 0, :2] = frame % 256, frame // 256
     return image
+
+
+def make_ring_scene(num_frames: int = 420, noise_px: float = 0.7, seed: int = 0) -> SyntheticScene:
+    """A camera on a circle looks outwards at the walls and turns a bit more than once."""
+    rng = np.random.default_rng(seed)
+    angles = rng.uniform(0, 2 * np.pi, 4000)
+    distances = rng.uniform(4.0, 7.0, 4000)
+    points_w = np.column_stack(
+        [distances * np.sin(angles), rng.uniform(-2.5, 2.5, 4000), distances * np.cos(angles)]
+    )
+    turn = np.linspace(0, 2 * np.pi * 1.12, num_frames)
+    outwards = np.column_stack([np.sin(turn), 0 * turn, np.cos(turn)])
+    centers_w = 1.5 * outwards
+    R_cw = np.stack([look_at_rotation(c, c + d) for c, d in zip(centers_w, outwards, strict=True)])
+    trajectory = Trajectory(
+        np.arange(num_frames) / 30.0,
+        make_pose(R_cw, -np.einsum("mij,mj->mi", R_cw, centers_w)),
+    )
+    points_cam = np.einsum("mij,nj->mni", R_cw, points_w) + trajectory.poses_cw[:, None, :3, 3]
+    pixels = CAMERA.project(points_cam.reshape(-1, 3)).reshape(num_frames, -1, 2)
+    visible = np.all((pixels >= 0) & (pixels < [CAMERA.width, CAMERA.height]), axis=2)
+    pixels = pixels + rng.normal(0, noise_px, pixels.shape)
+    pixels[~visible] = np.nan
+    return SyntheticScene(CAMERA, points_w, trajectory, pixels, visible, np.zeros_like(visible))
