@@ -22,9 +22,14 @@ class AlikedExtractor:
     """ALIKED keypoints at the original image size. It works at a single scale."""
 
     def __init__(
-        self, camera: Camera, num_features: int = 1024, detection_threshold: float = 0.01
+        self,
+        camera: Camera,
+        num_features: int = 1024,
+        detection_threshold: float = 0.01,
+        keypoint_sigma_px: float = 1.0,
     ) -> None:
         self.camera = camera
+        self.keypoint_sigma_px = keypoint_sigma_px
         self.device = _pick_device()
         self.network = ALIKED(
             max_num_keypoints=num_features, detection_threshold=detection_threshold
@@ -43,7 +48,7 @@ class AlikedExtractor:
             keypoints=self.camera.undistort_points(raw),
             raw_keypoints=raw,
             descriptors=descriptors,
-            sizes=np.ones(len(raw)),
+            sizes=np.full(len(raw), self.keypoint_sigma_px),
             colors=sample_colors(image, raw),
             has_scale=False,
             # LightGlue needs the same data again, so leave a copy on the GPU.
