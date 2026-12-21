@@ -249,4 +249,12 @@ def _build_frontend(camera: Camera, config: dict[str, Any]) -> tuple[FeatureExtr
         use_cuda = matcher_config.pop("cuda", False)
         matcher_type = CudaDescriptorMatcher if use_cuda else DescriptorMatcher
         return OrbExtractor(camera, **config.get("extractor", {})), matcher_type(**matcher_config)
+    if kind == "aliked_lightglue":
+        # Imported here because PyTorch is an optional and slow import.
+        from monocarta.learned import AlikedExtractor, LightGlueMatcher
+
+        return (
+            AlikedExtractor(camera, **config.get("extractor", {})),
+            LightGlueMatcher(**config.get("matcher", {})),
+        )
     raise ValueError(f"unknown frontend type: {kind!r}")

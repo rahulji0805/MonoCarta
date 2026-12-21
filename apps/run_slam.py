@@ -24,6 +24,9 @@ def main() -> None:
     parser.add_argument("--config", required=True, help="YAML file, see configs/")
     parser.add_argument("--output", default="runs/latest", help="folder for the results")
     parser.add_argument("--max-frames", type=int, help="stop early")
+    parser.add_argument(
+        "--frontend", choices=["orb", "aliked_lightglue"], help="override the config"
+    )
     parser.add_argument("--viewer", action="store_true", help="open the live Rerun viewer")
     parser.add_argument("--save-rrd", metavar="FILE", help="write a Rerun recording instead")
     parser.add_argument("--display-cloud", action="store_true", help="add denser points (viewer)")
@@ -31,6 +34,8 @@ def main() -> None:
     logging.basicConfig(level=logging.INFO, format="%(message)s")
 
     config = load_config(args.config)
+    if args.frontend is not None:
+        config["frontend"] = {"type": args.frontend}
     show = args.viewer or args.save_rrd is not None
     cloud = None
     slam = build_slam(config, keep_images=show and args.display_cloud)

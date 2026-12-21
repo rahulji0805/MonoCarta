@@ -17,5 +17,5 @@ cmake -S opencv -B opencv-build -G "Unix Makefiles" \
     -DBUILD_LIST=core,imgproc,features,features2d,cudaarithm,cudafilters,cudaimgproc,cudawarping,cudafeatures2d,cudev \
     -DWITH_CUDA=ON -DCUDA_ARCH_BIN="$(nvidia-smi --query-gpu=compute_cap --format=csv,noheader | head -1)" \
     -DBUILD_TESTS=OFF -DBUILD_PERF_TESTS=OFF -DBUILD_EXAMPLES=OFF -DBUILD_opencv_python3=OFF \
-    -DWITH_FFMPEG=OFF -DWITH_GTK=OFF -DWITH_QT=OFF
+    -DWITH_HARFBUZZ=OFF -DWITH_FFMPEG=OFF -DWITH_GTK=OFF -DWITH_QT=OFF
 cmake --build opencv-build --target install -j "${JOBS:-8}"
