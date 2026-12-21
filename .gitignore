@@ -1,0 +1,16 @@
+# Datasets, videos and run outputs never go into git
+/data/
+/runs/
+*.mp4
+*.mov
+*.bag
+
+# Python
+.venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+.pytest_cache/
+.ruff_cache/

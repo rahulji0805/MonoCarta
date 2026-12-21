@@ -1,0 +1,46 @@
+[project]
+name = "monocarta"
+version = "0.0.1"
+description = "Monocular visual SLAM in Python: one camera in, a 3D map out."
+readme = "README.md"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "numpy>=2.0",
+    "opencv-python>=5.1,<6",
+    "pyyaml>=6.0",
+    "scipy>=1.18",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=9.0",
+    "ruff>=0.17",
+    # Used only to cross-check our ATE/RPE numbers. GPL: run it, never copy from it.
+    "evo>=1.30",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/monocarta"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["tests"]
+markers = [
+    "me: tests for functions the author writes by hand ([ME] in the spec)",
+    "dataset: needs a downloaded dataset under data/",
+]
+addopts = "--strict-markers"
+
+[tool.ruff]
+line-length = 100
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "NPY", "ANN", "D103"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["ANN", "D103"]
