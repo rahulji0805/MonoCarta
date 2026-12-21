@@ -1,0 +1,15 @@
+# TUM RGB-D freiburg1_xyz. Paths are relative to the directory you run from.
+source:
+  type: tum_rgbd
+  path: data/rgbd_dataset_freiburg1_xyz
+
+# "Freiburg 1 RGB" row of the calibration table at
+# https://cvg.cit.tum.de/data/datasets/rgbd-dataset/file_formats
+camera:
+  fx: 517.3
+  fy: 516.5
+  cx: 318.6
+  cy: 255.3
+  width: 640
+  height: 480
+  dist_coeffs: [0.2624, -0.9531, -0.0054, 0.0026, 1.1633]  # k1 k2 p1 p2 k3
