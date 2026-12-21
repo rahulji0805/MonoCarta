@@ -1,5 +1,6 @@
 """Descriptor matching: between two images, and from projected map points to an image."""
 
+from dataclasses import dataclass
 from typing import Protocol
 
 import numpy as np
@@ -10,11 +11,34 @@ from monocarta.features import Features
 NO_MATCHES = np.empty((0, 2), dtype=np.int64)
 
 
+@dataclass(frozen=True)
+class EpipolarGate:
+    """Which pairs of features (a, b) the known camera poses allow.
+
+    Feature b must lie close to the line that feature a draws in image b, and both features
+    must be marked as free. All arrays are float32 or bool, as the CUDA kernel expects.
+    """
+
+    lines: np.ndarray  # (len(a), 3) lines in image b, with a unit normal
+    points: np.ndarray  # (len(b), 2) pixels
+    max_distances: np.ndarray  # (len(b),) pixels
+    is_free_a: np.ndarray  # (len(a),) bool
+    is_free_b: np.ndarray  # (len(b),) bool
+
+    def allowed(self, rows: np.ndarray, cols: np.ndarray) -> np.ndarray:
+        """Evaluate the distance test for index arrays that broadcast against each other."""
+        # The kernel evaluates the same float32 expression in the same order, so CPU and GPU
+        # agree on every bit.
+        lines, points = self.lines[rows], self.points[cols]
+        distance = lines[..., 0] * points[..., 0] + lines[..., 1] * points[..., 1] + lines[..., 2]
+        return np.abs(distance) < self.max_distances[cols]
+
+
 class Matcher(Protocol):
     """Matches are index pairs (M, 2); no index appears twice in a column."""
 
-    def match(self, a: Features, b: Features, allowed: np.ndarray | None = None) -> np.ndarray:
-        """Match two images. `allowed` (len(a), len(b)) bool forbids geometrically bad pairs."""
+    def match(self, a: Features, b: Features, gate: EpipolarGate | None = None) -> np.ndarray:
+        """Match two images, using only pairs that the gate allows."""
         ...
 
     def match_projected(
@@ -44,31 +68,40 @@ class DescriptorMatcher:
         self.max_distance = max_distance
         self.ratio = ratio
 
-    def match(self, a: Features, b: Features, allowed: np.ndarray | None = None) -> np.ndarray:
-        """Match two images over all pairs that `allowed` permits."""
-        if len(a) == 0 or len(b) < 2:
-            return NO_MATCHES
-        if allowed is None:
-            return self._select_mutual(pairwise_distances(a.descriptors, b.descriptors))
-        # Most features are ruled out entirely when only unmapped ones may match, so skip them.
-        rows, cols = np.flatnonzero(allowed.any(axis=1)), np.flatnonzero(allowed.any(axis=0))
-        if len(rows) == 0 or len(cols) < 2:
+    def match(self, a: Features, b: Features, gate: EpipolarGate | None = None) -> np.ndarray:
+        """Match two images over all pairs that the gate allows."""
+        if gate is None:
+            rows, cols = np.arange(len(a)), np.arange(len(b))
+        else:
+            rows, cols = np.flatnonzero(gate.is_free_a), np.flatnonzero(gate.is_free_b)
+        if len(rows) == 0 or len(cols) == 0:
             return NO_MATCHES
         distances = pairwise_distances(a.descriptors[rows], b.descriptors[cols])
-        distances = np.where(allowed[np.ix_(rows, cols)], distances, np.inf)
+        if gate is not None:
+            distances[~gate.allowed(rows[:, None], cols[None, :])] = np.inf
         matches = self._select_mutual(distances)
         return np.column_stack([rows[matches[:, 0]], cols[matches[:, 1]]])
 
     def _select_mutual(self, distances: np.ndarray) -> np.ndarray:
         rows = np.arange(len(distances))
         best = np.argmin(distances, axis=1)
-        best_distance = distances[rows, best]
-        is_mutual = np.argmin(distances, axis=0)[best] == rows
-        without_best = distances.copy()
-        without_best[rows, best] = np.inf
-        second_distance = without_best.min(axis=1)
+        best_distance = distances[rows, best].copy()
+        best_of_column = np.argmin(distances, axis=0)
+        distances[rows, best] = np.inf  # what remains is the runner-up
+        second_distance = distances.min(axis=1)
+        return self._accept(best, best_distance, second_distance, best_of_column)
+
+    def _accept(
+        self,
+        best: np.ndarray,
+        best_distance: np.ndarray,
+        second_distance: np.ndarray,
+        best_of_column: np.ndarray,
+    ) -> np.ndarray:
+        """Apply the mutual check, the distance limit and the ratio test."""
+        rows = np.arange(len(best))
         keep = (
-            is_mutual
+            (best_of_column[best] == rows)
             & (best_distance <= self.max_distance)
             & (best_distance < self.ratio * second_distance)
         )
@@ -155,3 +188,31 @@ def paired_distances(a: np.ndarray, b: np.ndarray) -> np.ndarray:
 
 def _bits_as_signs(descriptors: np.ndarray) -> np.ndarray:
     return np.unpackbits(descriptors, axis=1).astype(np.float32) * 2 - 1
+
+
+class CudaDescriptorMatcher(DescriptorMatcher):
+    """Same results as DescriptorMatcher for binary descriptors, with `match` on the GPU."""
+
+    def __init__(self, max_distance: float = 64, ratio: float = 0.8) -> None:
+        super().__init__(max_distance, ratio)
+        try:
+            from monocarta._cuda_matcher import HammingMatcher
+        except ImportError as error:
+            raise ImportError("the CUDA extension is not built; see cpp/README.md") from error
+        self.kernel = HammingMatcher()
+
+    def match(self, a: Features, b: Features, gate: EpipolarGate | None = None) -> np.ndarray:
+        """Match two images over all pairs that the gate allows."""
+        if len(a) == 0 or len(b) == 0:
+            return NO_MATCHES
+        geometry = (
+            ()
+            if gate is None
+            else (gate.lines, gate.points, gate.max_distances, gate.is_free_a, gate.is_free_b)
+        )
+        best, best_distance, second_distance, best_of_column = self.kernel.match(
+            a.descriptors, b.descriptors, *geometry
+        )
+        # Best index -1 means that no pair was allowed; its distance is infinite, so the
+        # distance limit removes it.
+        return self._accept(best, best_distance, second_distance, best_of_column)

@@ -2,7 +2,13 @@ import numpy as np
 import pytest
 
 from monocarta.features import Features, select_evenly
-from monocarta.matching import DescriptorMatcher, paired_distances, pairwise_distances
+from monocarta.matching import (
+    CudaDescriptorMatcher,
+    DescriptorMatcher,
+    EpipolarGate,
+    paired_distances,
+    pairwise_distances,
+)
 
 
 def features(descriptors, keypoints=None, sizes=None) -> Features:
@@ -46,14 +52,53 @@ def test_ratio_test_rejects_repeated_texture():
     assert len(DescriptorMatcher().match(features(one), features(twins))) == 0
 
 
-def test_allowed_mask_is_respected():
-    descriptors = random_descriptors(10)
-    allowed = np.ones((10, 10), bool)
-    allowed[3] = False
-    matches = DescriptorMatcher().match(features(descriptors), features(descriptors), allowed)
-    assert sorted(matches[:, 0]) == [0, 1, 2, 4, 5, 6, 7, 8, 9]
-    none = DescriptorMatcher().match(features(descriptors), features(descriptors), ~allowed & False)
-    assert none.shape == (0, 2)
+def random_gate(a: Features, b: Features, seed: int = 0) -> EpipolarGate:
+    rng = np.random.default_rng(seed)
+    angles = rng.uniform(0, np.pi, len(a))
+    lines = np.column_stack([np.cos(angles), np.sin(angles), rng.uniform(-60, 0, len(a))])
+    return EpipolarGate(
+        lines=lines.astype(np.float32),
+        points=b.keypoints.astype(np.float32),
+        max_distances=np.full(len(b), 25, np.float32),
+        is_free_a=rng.random(len(a)) < 0.8,
+        is_free_b=rng.random(len(b)) < 0.8,
+    )
+
+
+def noisy_pair(count: int, seed: int) -> tuple[Features, Features]:
+    """Two images whose first features correspond, with a few flipped bits and many ties."""
+    rng = np.random.default_rng(seed)
+    a = random_descriptors(count, seed)
+    a[count // 2 :: 7] = a[0]  # repeated texture
+    b = a[rng.permutation(count)] ^ (1 << rng.integers(0, 12, (count, 32))).astype(np.uint8)
+    keypoints = rng.uniform(0, 100, (2, count, 2))
+    return features(a, keypoints[0]), features(b, keypoints[1])
+
+
+def test_gate_is_respected():
+    a, b = noisy_pair(300, 0)
+    gate = random_gate(a, b)
+    matches = DescriptorMatcher(max_distance=150, ratio=0.95).match(a, b, gate)
+    assert len(matches) > 20
+    rows, cols = matches.T
+    assert gate.allowed(rows, cols).all()
+    assert gate.is_free_a[rows].all() and gate.is_free_b[cols].all()
+    closed = EpipolarGate(**{**vars(gate), "is_free_a": np.zeros(300, bool)})
+    assert DescriptorMatcher().match(a, b, closed).shape == (0, 2)
+
+
+@pytest.mark.parametrize("count", [1, 2, 37, 1500])
+@pytest.mark.parametrize("gated", [False, True])
+def test_cuda_matcher_equals_cpu_matcher(count, gated):
+    try:
+        cuda = CudaDescriptorMatcher(max_distance=150, ratio=0.95)
+    except (ImportError, RuntimeError) as error:
+        pytest.skip(str(error))
+    a, b = noisy_pair(count, seed=count)
+    gate = random_gate(a, b) if gated else None
+    cpu_matches = DescriptorMatcher(max_distance=150, ratio=0.95).match(a, b, gate)
+    np.testing.assert_array_equal(cuda.match(a, b, gate), cpu_matches)
+    assert count < 1500 or len(cpu_matches) > 100
 
 
 def test_match_projected_respects_radius_and_size():

@@ -17,3 +17,6 @@ dist/
 
 # Locally built tools (OpenCV with CUDA, used only by the M7 comparison)
 /third_party/
+
+# Compiled CUDA extension
+/src/monocarta/_cuda_matcher*.so

@@ -16,7 +16,7 @@ from monocarta.initializer import Initializer, InitializerConfig, TwoViewResult
 from monocarta.loop import LoopCloser, LoopConfig
 from monocarta.map import NO_POINT, KeyFrame, SlamMap, TrackedFrame
 from monocarta.mapper import LocalMapper, MapperConfig, optimize_map
-from monocarta.matching import DescriptorMatcher, Matcher
+from monocarta.matching import CudaDescriptorMatcher, DescriptorMatcher, Matcher
 from monocarta.sources import Frame
 from monocarta.tracker import Tracker, TrackerConfig, needs_keyframe
 
@@ -245,8 +245,8 @@ def build_slam(config: dict[str, Any], keep_images: bool = False) -> Slam:
 def _build_frontend(camera: Camera, config: dict[str, Any]) -> tuple[FeatureExtractor, Matcher]:
     kind = config.get("type", "orb")
     if kind == "orb":
-        return (
-            OrbExtractor(camera, **config.get("extractor", {})),
-            DescriptorMatcher(**config.get("matcher", {})),
-        )
+        matcher_config = dict(config.get("matcher", {}))
+        use_cuda = matcher_config.pop("cuda", False)
+        matcher_type = CudaDescriptorMatcher if use_cuda else DescriptorMatcher
+        return OrbExtractor(camera, **config.get("extractor", {})), matcher_type(**matcher_config)
     raise ValueError(f"unknown frontend type: {kind!r}")

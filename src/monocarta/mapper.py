@@ -14,7 +14,7 @@ from monocarta.geometry import (
     triangulate_points,
 )
 from monocarta.map import NO_POINT, KeyFrame, SlamMap
-from monocarta.matching import Matcher
+from monocarta.matching import EpipolarGate, Matcher
 from monocarta.optimizer import (
     CHI2_2D,
     BundleProblem,
@@ -80,14 +80,10 @@ class LocalMapper:
             return
 
         E = essential_matrix(a.T_cw, b.T_cw)
-        allowed = (
-            (a.point_ids == NO_POINT)[:, None]
-            & (b.point_ids == NO_POINT)[None, :]
-            & near_epipolar_line(self.camera, E, a.features, b.features)
+        gate = make_epipolar_gate(
+            self.camera, E, a.features, b.features, a.point_ids == NO_POINT, b.point_ids == NO_POINT
         )
-        matches = self.matcher.match(a.features, b.features, allowed)
-        # A learned matcher may ignore the mask, so apply it to the result as well.
-        rows, cols = matches[allowed[matches[:, 0], matches[:, 1]]].T
+        rows, cols = self.matcher.match(a.features, b.features, gate).T
         pixels_a, pixels_b = a.features.keypoints[rows], b.features.keypoints[cols]
         points = triangulate_points(
             a.T_cw, b.T_cw, self.camera.rays(pixels_a), self.camera.rays(pixels_b)
@@ -238,15 +234,23 @@ def build_bundle_problem(
     return problem, point_ids, np.concatenate(feature_index)
 
 
-def near_epipolar_line(camera: Camera, E: np.ndarray, a: Features, b: Features) -> np.ndarray:
-    """Which features of b lie within 2 sigma of the epipolar line of each feature of a.
-
-    Returns bool (len(a), len(b)). E maps rays of a to lines in b.
-    """
+def make_epipolar_gate(
+    camera: Camera,
+    E: np.ndarray,
+    a: Features,
+    b: Features,
+    is_free_a: np.ndarray,
+    is_free_b: np.ndarray,
+) -> EpipolarGate:
+    """Allow only pairs within 2 sigma of the epipolar line. E maps rays of a to lines in b."""
     K_inverse = np.linalg.inv(camera.K)
     F = K_inverse.T @ E @ K_inverse
     lines = np.column_stack([a.keypoints, np.ones(len(a))]) @ F.T
     lines /= np.maximum(np.linalg.norm(lines[:, :2], axis=1, keepdims=True), 1e-12)
-    lines = lines.astype(np.float32)
-    homogeneous = np.column_stack([b.keypoints, np.ones(len(b))]).astype(np.float32)
-    return np.abs(lines @ homogeneous.T) < 2.0 * b.sizes.astype(np.float32)
+    return EpipolarGate(
+        lines=lines.astype(np.float32),
+        points=b.keypoints.astype(np.float32),
+        max_distances=(2.0 * b.sizes).astype(np.float32),
+        is_free_a=is_free_a,
+        is_free_b=is_free_b,
+    )

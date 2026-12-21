@@ -127,7 +127,7 @@ class SceneRenderer:
         colors = np.broadcast_to(np.asarray(colors), (len(starts), 3))[keep]
         with np.errstate(divide="ignore", invalid="ignore"):
             t = (NEAR * 1.01 - a[:, 2]) / (b[:, 2] - a[:, 2])
-        cut = a + t[:, None] * (b - a)
+            cut = a + t[:, None] * (b - a)  # only used where one end is behind the near plane
         a, b = (
             np.where(a[:, 2:] > NEAR, a, cut),
             np.where(b[:, 2:] > NEAR, b, cut),
