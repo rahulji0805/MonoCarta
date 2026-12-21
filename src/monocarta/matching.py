@@ -48,10 +48,16 @@ class DescriptorMatcher:
         """Match two images over all pairs that `allowed` permits."""
         if len(a) == 0 or len(b) < 2:
             return NO_MATCHES
-        distances = pairwise_distances(a.descriptors, b.descriptors)
-        if allowed is not None:
-            distances = np.where(allowed, distances, np.inf)
-        return self._select_mutual(distances)
+        if allowed is None:
+            return self._select_mutual(pairwise_distances(a.descriptors, b.descriptors))
+        # Most features are ruled out entirely when only unmapped ones may match, so skip them.
+        rows, cols = np.flatnonzero(allowed.any(axis=1)), np.flatnonzero(allowed.any(axis=0))
+        if len(rows) == 0 or len(cols) < 2:
+            return NO_MATCHES
+        distances = pairwise_distances(a.descriptors[rows], b.descriptors[cols])
+        distances = np.where(allowed[np.ix_(rows, cols)], distances, np.inf)
+        matches = self._select_mutual(distances)
+        return np.column_stack([rows[matches[:, 0]], cols[matches[:, 1]]])
 
     def _select_mutual(self, distances: np.ndarray) -> np.ndarray:
         rows = np.arange(len(distances))

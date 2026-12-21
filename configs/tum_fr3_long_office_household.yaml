@@ -1,0 +1,16 @@
+# TUM RGB-D freiburg3_long_office_household. Paths are relative to the directory you run from.
+source:
+  type: tum_rgbd
+  path: data/rgbd_dataset_freiburg3_long_office_household
+
+# "Freiburg 3 RGB" row of the calibration table at
+# https://cvg.cit.tum.de/data/datasets/rgbd-dataset/file_formats
+# The images of this sequence are already undistorted.
+camera:
+  fx: 535.4
+  fy: 539.2
+  cx: 320.1
+  cy: 247.6
+  width: 640
+  height: 480
+  dist_coeffs: []  # k1 k2 p1 p2 k3

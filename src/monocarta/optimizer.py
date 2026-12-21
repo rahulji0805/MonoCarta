@@ -303,9 +303,10 @@ def _huber_cost(errors: np.ndarray) -> float:
 
 def _sum_by_index(values: np.ndarray, index: np.ndarray, count: int) -> np.ndarray:
     """Sum the rows of values (N, ...) that share an index, (count, ...)."""
-    flat = values.reshape(len(values), -1)
+    flat = values.reshape(len(values), int(np.prod(values.shape[1:])))
     totals = [np.bincount(index, weights=column, minlength=count) for column in flat.T]
-    return np.stack(totals, axis=1).reshape(count, *values.shape[1:])
+    # bincount returns integers when there is nothing to sum
+    return np.stack(totals, axis=1).reshape(count, *values.shape[1:]).astype(np.float64)
 
 
 def _damped(blocks: np.ndarray, damping: float) -> np.ndarray:

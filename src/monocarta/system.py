@@ -21,6 +21,9 @@ from monocarta.tracker import Tracker, TrackerConfig, needs_keyframe
 
 logger = logging.getLogger(__name__)
 
+# A map that fails within its first second was probably initialized wrongly.
+_MIN_MAP_AGE = 30  # frames
+
 
 class Status(Enum):
     """What the system knows about the current frame."""
@@ -75,6 +78,7 @@ class Slam:
         self.status = Status.INITIALIZING
         self.reference: KeyFrame | None = None
         self.reference_points = 0
+        self.initialized_at = 0
         self.records: list[_FrameRecord] = []
 
     def process(self, frame: Frame) -> FrameResult:
@@ -123,6 +127,7 @@ class Slam:
             return False
         self._create_initial_map(self.initializer.reference, current, result, image)
         self.status = Status.TRACKING
+        self.initialized_at = current.index
         logger.info("initialized at frame %d with %d points", current.index, self.map.num_points)
         return True
 
@@ -144,7 +149,6 @@ class Slam:
         second.T_cw = keyframe2.T_cw.copy()
         second.point_ids = keyframe2.point_ids.copy()
         self.tracker.last_frame = second
-        # Spread the motion between the two views over the frames between them.
         self.tracker.velocity = np.eye(4)
         self._set_reference(keyframe2)
 
@@ -172,12 +176,12 @@ class Slam:
     def _handle_loss(self, current: TrackedFrame) -> None:
         current.T_cw = None
         current.point_ids = np.full(len(current.features), NO_POINT)
-        if len(self.map.keyframes) >= 5:
+        if current.index - self.initialized_at >= _MIN_MAP_AGE:
             self.status = Status.LOST
             return
-        # A map this small is probably a bad initialization. Its frames lose their poses
-        # too, because a new map has an unrelated scale and origin.
-        logger.info("lost at frame %d with a tiny map; starting over", current.index)
+        # The frames of the discarded map lose their poses too, because the next map will have
+        # an unrelated scale and origin.
+        logger.info("lost at frame %d with a new map; starting over", current.index)
         self.map = SlamMap()
         self.records = [_FrameRecord(r.timestamp, None, None) for r in self.records]
         self.initializer.restart(current)

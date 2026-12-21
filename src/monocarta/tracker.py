@@ -22,9 +22,9 @@ class TrackerConfig:
     min_inliers_relocalize: int = 40
     local_keyframes: int = 12
     ransac_error_px: float = 4.0
-    min_keyframe_gap: int = 2  # frames
+    min_keyframe_gap: int = 3  # frames
     max_keyframe_gap: int = 20  # frames
-    keyframe_point_ratio: float = 0.75
+    keyframe_point_ratio: float = 0.6
     seed: int = 0
 
 
