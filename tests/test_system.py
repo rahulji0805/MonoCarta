@@ -80,6 +80,24 @@ def test_same_input_gives_the_same_result():
     np.testing.assert_array_equal(first.poses_cw, second.poses_cw)
 
 
+def test_seed_changes_the_run():
+    """Otherwise repeated benchmark runs would be copies of each other."""
+    scene = make_scene(num_points=300, num_frames=50, noise_px=0.5, outlier_ratio=0.05)
+    paths = []
+    for seed in (0, 1):
+        slam = Slam(
+            CAMERA,
+            SyntheticExtractor(scene),
+            DescriptorMatcher(),
+            InitializerConfig(seed=seed),
+            TrackerConfig(seed=seed),
+        )
+        for m, t in enumerate(scene.trajectory.timestamps):
+            slam.process(Frame(m, t, image_of(m)))
+        paths.append(slam.trajectory().poses_cw)
+    assert paths[0].shape != paths[1].shape or not np.array_equal(*paths)
+
+
 def test_map_ids_survive_removal_and_merging():
     scene = make_scene(num_points=300, num_frames=50, noise_px=0.5)
     slam_map = run(scene)[0].map

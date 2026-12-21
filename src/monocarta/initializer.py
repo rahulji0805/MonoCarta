@@ -128,12 +128,13 @@ def _candidate_poses(
 ) -> list[np.ndarray]:
     """All poses T_21 (translation of length 1) allowed by the essential matrix or homography."""
     poses = []
-    cv2.setRNGSeed(seed)
+    # OpenCV's RANSAC ignores cv2.setRNGSeed; shuffling makes the seed count (see tracker.py).
+    order = np.random.default_rng(seed).permutation(len(pixels1))
+    pixels1, pixels2 = pixels1[order], pixels2[order]
     E, _ = cv2.findEssentialMat(pixels1, pixels2, camera.K, cv2.RANSAC, 0.999, 1.0)
     if E is not None and E.shape == (3, 3):
         R_a, R_b, t = cv2.decomposeEssentialMat(E)
         poses += [make_pose(R, sign * t.ravel()) for R in (R_a, R_b) for sign in (1, -1)]
-    cv2.setRNGSeed(seed)
     H, _ = cv2.findHomography(pixels1, pixels2, cv2.RANSAC, 2.0)
     if H is not None:
         _, rotations, translations, _ = cv2.decomposeHomographyMat(H, camera.K)

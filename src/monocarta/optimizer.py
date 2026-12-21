@@ -5,12 +5,13 @@ Method: Triggs et al., "Bundle Adjustment - A Modern Synthesis", 2000.
 
 from dataclasses import dataclass
 
+import cv2
 import numpy as np
 import scipy.optimize
 import scipy.sparse
 
 from monocarta.camera import Camera
-from monocarta.geometry import reprojection_error, skew, transform_points, update_pose
+from monocarta.geometry import make_pose, reprojection_error, skew, transform_points, update_pose
 
 # 95% quantile of a chi-square variable with 2 degrees of freedom: a correct match exceeds
 # this squared error (in units of its own sigma) only one time in twenty.
@@ -46,6 +47,39 @@ def reprojection_jacobians(
     d_projection[:, 1, 2] = -camera.fy * y / z**2
     d_pose = np.concatenate([-d_projection @ skew(points_cam), d_projection], axis=2)
     return d_pose, d_projection @ R_cw
+
+
+def solve_pnp(
+    camera: Camera,
+    points_w: np.ndarray,
+    pixels: np.ndarray,
+    sizes: np.ndarray,
+    max_error_px: float,
+    seed: int | list[int],
+) -> tuple[np.ndarray, np.ndarray] | None:
+    """Pose T_cw from (N, 3) points and their (N, 2) pixels, some of them wrong.
+
+    Returns the refined pose and the (N,) inlier mask, or None if RANSAC finds nothing.
+    """
+    if len(points_w) < 6:
+        return None
+    # OpenCV's RANSAC always draws the same positions and ignores cv2.setRNGSeed, so the
+    # seed has to act through the order of the matches.
+    order = np.random.default_rng(seed).permutation(len(points_w))
+    ok, rotation_vector, t_cw, inlier_rows = cv2.solvePnPRansac(
+        points_w[order],
+        pixels[order],
+        camera.K,
+        None,
+        iterationsCount=200,
+        reprojectionError=max_error_px,
+        confidence=0.999,
+        flags=cv2.SOLVEPNP_EPNP,
+    )
+    if not ok or inlier_rows is None or len(inlier_rows) < 6:
+        return None
+    T_cw = make_pose(cv2.Rodrigues(rotation_vector)[0], t_cw.ravel())
+    return refine_pose(camera, T_cw, points_w, pixels, sizes)
 
 
 def refine_pose(

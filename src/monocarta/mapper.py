@@ -35,6 +35,7 @@ class MapperConfig:
     fuse_radius_px: float = 3.0
     min_baseline_ratio: float = 0.01  # baseline divided by median scene depth
     max_parallax_cosine: float = 0.9998  # about 1.1 degrees
+    max_depth_error: float = 0.25  # relative, one sigma; noisier points make the scale collapse
     ba_window: int = 8  # keyframes whose poses are refined
     ba_max_fixed: int = 12  # older keyframes that see the same points and hold the scale
     ba_iterations: int = 8
@@ -93,7 +94,11 @@ class LocalMapper:
         for keyframe, pixels, index in ((a, pixels_a, rows), (b, pixels_b, cols)):
             sigmas = keyframe.features.sizes[index]
             good &= squared_errors(self.camera, keyframe.T_cw, points, pixels, sigmas) < CHI2_2D
-        good &= parallax_cosines(points, a.center_w, b.center_w) < self.config.max_parallax_cosine
+        cosines = parallax_cosines(points, a.center_w, b.center_w)
+        good &= cosines < self.config.max_parallax_cosine
+        sizes = np.hypot(a.features.sizes[rows], b.features.sizes[cols])
+        depth_errors = relative_depth_error(cosines, sizes, self.camera.fx)
+        good &= depth_errors < self.config.max_depth_error
         if a.features.has_scale:
             # The image size of a surface patch shrinks with distance. A wrong match breaks this.
             world_a = a.features.sizes[rows] * np.linalg.norm(points - a.center_w, axis=1)
@@ -167,6 +172,18 @@ class LocalMapper:
             others[: self.config.ba_max_fixed],
             self.config.ba_iterations,
         )
+
+
+def relative_depth_error(
+    parallax_cosines: np.ndarray, pixel_errors: np.ndarray, focal_length: float
+) -> np.ndarray:
+    """Expected depth error of triangulated points, as a fraction of the depth (N,).
+
+    Two rays that meet at an angle, one of them turned by error / focal_length: the crossing
+    moves along the other ray by about that error divided by the angle.
+    """
+    angles = np.arccos(np.clip(parallax_cosines, -1.0, 1.0))
+    return pixel_errors / np.maximum(focal_length * angles, 1e-12)
 
 
 def optimize_map(

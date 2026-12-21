@@ -15,16 +15,15 @@ from scipy.spatial.transform import Rotation
 from monocarta.camera import Camera
 from monocarta.geometry import (
     Sim3,
-    apply_sim3,
     invert_pose,
     make_pose,
     transform_points,
-    umeyama_sim3,
 )
 from monocarta.map import NO_POINT, KeyFrame, SlamMap
 from monocarta.mapper import LocalMapper, optimize_map
 from monocarta.matching import Matcher
-from monocarta.optimizer import CHI2_2D
+from monocarta.optimizer import solve_pnp
+from monocarta.tracker import predict_view
 
 logger = logging.getLogger(__name__)
 
@@ -39,8 +38,11 @@ class LoopConfig:
     min_vote_ratio: float = 0.3  # relative to the best overlapping keyframe
     min_ransac_inliers: int = 20
     min_total_matches: int = 50  # after searching the whole old neighbourhood
+    min_common_points: int = 15  # points known to both parts of the map, for the scale
+    ransac_error_px: float = 4.0
     confirmations: int = 2  # consecutive keyframes that must find the same place
     search_radius_px: float = 8.0
+    min_shared_points: int = 15  # with fewer shared points, keyframes count as unconnected
     min_edge_points: int = 60  # shared points for a pose-graph edge
     ba_iterations: int = 15
     seed: int = 0
@@ -120,111 +122,92 @@ class LoopCloser:
         return self.matcher.similarity_votes(keyframe.features, descriptors)
 
     def _connected(self, slam_map: SlamMap, keyframe: KeyFrame) -> list[int]:
-        """The keyframe, those sharing points with it, and their neighbours in turn."""
-        direct = list(slam_map.shared_points(keyframe.point_ids))
-        return list(slam_map.shared_points(slam_map.points_seen_by(direct[:10])))
+        """Keyframes that already share points with this one, most first.
+
+        Indirect neighbours are left out on purpose. In a small room everything is linked
+        through a few steps, even when the map has drifted and shows a place twice.
+        """
+        shared = slam_map.shared_points(keyframe.point_ids)
+        return [k for k, count in shared.items() if count >= self.config.min_shared_points]
 
     def _verify(self, slam_map: SlamMap, current: KeyFrame, old: KeyFrame) -> LoopMatch | None:
+        """Locate the current keyframe in the old part of the map, in old units.
+
+        This needs 3D points on the old side only. Requiring them on both sides would throw
+        away most matches, because each keyframe has points for a minority of its features.
+        """
         matches = self.matcher.match(current.features, old.features)
-        ids = np.column_stack([current.point_ids[matches[:, 0]], old.point_ids[matches[:, 1]]])
-        both = np.all(ids != NO_POINT, axis=1) & (ids[:, 0] != ids[:, 1])
-        matches, ids = matches[both], ids[both]
-        if len(ids) < self.config.min_ransac_inliers:
+        ids = old.point_ids[matches[:, 1]]
+        matches, ids = matches[ids != NO_POINT], ids[ids != NO_POINT]
+        solution = self._locate(slam_map, current, ids, matches[:, 0])
+        if solution is None or np.count_nonzero(solution[1]) < self.config.min_ransac_inliers:
             return None
-        points_current = transform_points(current.T_cw, slam_map.positions[ids[:, 0]])
-        points_old = transform_points(old.T_cw, slam_map.positions[ids[:, 1]])
-        inliers = self._ransac(current, old, matches, points_current, points_old)
-        if np.count_nonzero(inliers) < self.config.min_ransac_inliers:
+
+        # A true loop explains many of the points around the old keyframe.
+        ids, indices = self._search_neighbourhood(slam_map, current, old, solution[0])
+        solution = self._locate(slam_map, current, ids, indices)
+        if solution is None or np.count_nonzero(solution[1]) < self.config.min_total_matches:
             return None
-        S_current_old = umeyama_sim3(points_old[inliers], points_current[inliers])
-        return self._search_neighbourhood(slam_map, current, old, S_current_old)
+        T_cw_old, inliers = solution
+        return self._measure_scale(slam_map, current, old, T_cw_old, ids[inliers], indices[inliers])
 
-    def _ransac(
-        self,
-        current: KeyFrame,
-        old: KeyFrame,
-        matches: np.ndarray,
-        points_current: np.ndarray,
-        points_old: np.ndarray,
-    ) -> np.ndarray:
-        """Largest set of 3D-3D matches (M,) that agrees on one similarity transform."""
-        rng = np.random.default_rng(self.config.seed)
-        best = np.zeros(len(matches), bool)
-        for _ in range(200):
-            sample = rng.choice(len(matches), 3, replace=False)
-            try:
-                S = umeyama_sim3(points_old[sample], points_current[sample])
-            except ValueError:  # the three points are on one line
-                continue
-            if not 0.1 < S.scale < 10:
-                continue
-            inliers = self._agree(S, current, old, matches, points_current, points_old)
-            if inliers.sum() > best.sum():
-                best = inliers
-        if best.sum() >= 3:  # one more pass with all inliers instead of only three points
-            S = umeyama_sim3(points_old[best], points_current[best])
-            best = self._agree(S, current, old, matches, points_current, points_old)
-        return best
-
-    def _agree(
-        self,
-        S_current_old: Sim3,
-        current: KeyFrame,
-        old: KeyFrame,
-        matches: np.ndarray,
-        points_current: np.ndarray,
-        points_old: np.ndarray,
-    ) -> np.ndarray:
-        """Matches whose points land on each other's keypoints in both images, (M,) bool."""
-        in_current = self.camera.project(apply_sim3(S_current_old, points_old))
-        in_old = self.camera.project(apply_sim3(invert_sim3(S_current_old), points_current))
-        agree = np.ones(len(matches), bool)
-        for pixels, view, index in (
-            (in_current, current, matches[:, 0]),
-            (in_old, old, matches[:, 1]),
-        ):
-            errors = np.linalg.norm(pixels - view.features.keypoints[index], axis=1)
-            # The points themselves carry some error, hence twice the usual threshold.
-            agree &= errors < 2 * np.sqrt(CHI2_2D) * view.features.sizes[index]
-        return agree
+    def _locate(
+        self, slam_map: SlamMap, current: KeyFrame, ids: np.ndarray, indices: np.ndarray
+    ) -> tuple[np.ndarray, np.ndarray] | None:
+        return solve_pnp(
+            self.camera,
+            slam_map.positions[ids],
+            current.features.keypoints[indices],
+            current.features.sizes[indices],
+            self.config.ransac_error_px,
+            seed=[self.config.seed, current.index],
+        )
 
     def _search_neighbourhood(
-        self, slam_map: SlamMap, current: KeyFrame, old: KeyFrame, S_current_old: Sim3
-    ) -> LoopMatch | None:
-        """Look for every point around the old keyframe. A true loop explains many of them."""
+        self, slam_map: SlamMap, current: KeyFrame, old: KeyFrame, T_cw_old: np.ndarray
+    ) -> tuple[np.ndarray, np.ndarray]:
+        """Points around the old keyframe that appear in the current one: IDs, feature indices."""
         neighbours = list(slam_map.shared_points(old.point_ids))[:10]
         ids = np.setdiff1d(slam_map.points_seen_by(neighbours), current.point_ids)
-        points_old = transform_points(old.T_cw, slam_map.positions[ids])
-        points_current = apply_sim3(S_current_old, points_old)
-        pixels = self.camera.project(points_current)
-        visible = self.camera.contains(pixels)
-        ids, points_old = ids[visible], points_old[visible]
-        distances = np.linalg.norm(points_current[visible], axis=1)
-        if current.features.has_scale:
-            # World sizes are in old units; the scale converts them to current units.
-            sizes = S_current_old.scale * slam_map.world_sizes[ids] / distances
-            sizes = np.maximum(sizes, 1.0)
-        else:
-            sizes = np.ones(len(ids))
+        pixels, sizes, visible = predict_view(
+            self.camera, slam_map, ids, T_cw_old, current.features.has_scale
+        )
+        ids = ids[visible]
         matches = self.matcher.match_projected(
             slam_map.descriptors[ids],
             pixels[visible],
-            sizes,
+            sizes[visible],
             self.config.search_radius_px,
             current.features,
         )
-        current_ids = current.point_ids[matches[:, 1]]
+        return ids[matches[:, 0]], matches[:, 1]
+
+    def _measure_scale(
+        self,
+        slam_map: SlamMap,
+        current: KeyFrame,
+        old: KeyFrame,
+        T_cw_old: np.ndarray,
+        old_ids: np.ndarray,
+        indices: np.ndarray,
+    ) -> LoopMatch | None:
+        """Scale drift: compare the depths of points that exist in both parts of the map."""
+        current_ids = current.point_ids[indices]
         known = current_ids != NO_POINT
-        rows, current_ids = matches[known, 0], current_ids[known]
-        if len(matches) < self.config.min_total_matches or len(rows) < 20:
+        old_ids, current_ids = old_ids[known], current_ids[known]
+        if len(old_ids) < self.config.min_common_points:
             return None
-        refined = umeyama_sim3(
-            points_old[rows], transform_points(current.T_cw, slam_map.positions[current_ids])
-        )
-        # If the matches contained many errors, the transform would now jump away.
-        if not 0.8 < refined.scale / S_current_old.scale < 1.25:
+        depth_current = transform_points(current.T_cw, slam_map.positions[current_ids])[:, 2]
+        depth_old = transform_points(T_cw_old, slam_map.positions[old_ids])[:, 2]
+        ratios = depth_current / depth_old
+        scale = float(np.median(ratios))
+        # Depths of single points are noisy, but a real scale makes most of them agree.
+        agree = np.abs(ratios / scale - 1) < 0.25
+        if scale <= 0 or np.count_nonzero(agree) < self.config.min_common_points:
             return None
-        return LoopMatch(old, S_current_old, current_ids, ids[rows])
+        T_current_old = T_cw_old @ invert_pose(old.T_cw)
+        S_current_old = Sim3(scale, T_current_old[:3, :3], scale * T_current_old[:3, 3])
+        return LoopMatch(old, S_current_old, current_ids[agree], old_ids[agree])
 
     def _close(
         self, slam_map: SlamMap, mapper: LocalMapper, current: KeyFrame, match: LoopMatch

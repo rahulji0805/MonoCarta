@@ -2,14 +2,13 @@
 
 from dataclasses import dataclass
 
-import cv2
 import numpy as np
 
 from monocarta.camera import Camera
-from monocarta.geometry import invert_pose, make_pose, transform_points
+from monocarta.geometry import invert_pose, transform_points
 from monocarta.map import NO_POINT, KeyFrame, SlamMap, TrackedFrame
 from monocarta.matching import Matcher
-from monocarta.optimizer import refine_pose
+from monocarta.optimizer import refine_pose, solve_pnp
 
 
 @dataclass(frozen=True)
@@ -21,6 +20,7 @@ class TrackerConfig:
     min_inliers: int = 25
     min_inliers_relocalize: int = 40
     local_keyframes: int = 12
+    extended_keyframes: int = 50  # including neighbours of those neighbours
     ransac_error_px: float = 4.0
     min_keyframe_gap: int = 3  # frames
     max_keyframe_gap: int = 20  # frames
@@ -72,9 +72,15 @@ class Tracker:
         return False
 
     def local_point_ids(self, slam_map: SlamMap, seen_ids: np.ndarray) -> np.ndarray:
-        """Points of the keyframes that share the most points with seen_ids."""
-        neighbours = list(slam_map.shared_points(seen_ids))[: self.config.local_keyframes]
-        return slam_map.points_seen_by(neighbours)
+        """Points around the camera: those of overlapping keyframes, and of their neighbours.
+
+        The second step matters when the camera returns to a place. The best overlaps are then
+        all recent keyframes, and only their neighbours lead to the older points. Without
+        those, the place would be mapped a second time, with the drift built in.
+        """
+        overlapping = list(slam_map.shared_points(seen_ids))[: self.config.local_keyframes]
+        around = slam_map.shared_points(slam_map.points_seen_by(overlapping))
+        return slam_map.points_seen_by(list(around)[: self.config.extended_keyframes])
 
     def _track_from_prediction(
         self,
@@ -154,23 +160,17 @@ class Tracker:
         if len(matches) < self.config.min_inliers:
             return False
         ids, indices = matches.T
-        points, pixels = slam_map.positions[ids], frame.features.keypoints[indices]
-        cv2.setRNGSeed(self.config.seed)
-        ok, rotation_vector, t_cw, inlier_rows = cv2.solvePnPRansac(
-            points,
-            pixels,
-            self.camera.K,
-            None,
-            iterationsCount=200,
-            reprojectionError=self.config.ransac_error_px,
-            confidence=0.999,
-            flags=cv2.SOLVEPNP_EPNP,
+        solution = solve_pnp(
+            self.camera,
+            slam_map.positions[ids],
+            frame.features.keypoints[indices],
+            frame.features.sizes[indices],
+            self.config.ransac_error_px,
+            seed=[self.config.seed, frame.index],
         )
-        if not ok or inlier_rows is None or len(inlier_rows) < 0.6 * self.config.min_inliers:
+        if solution is None:
             return False
-        T_cw = make_pose(cv2.Rodrigues(rotation_vector)[0], t_cw.ravel())
-        sizes = frame.features.sizes[indices]
-        T_cw, inliers = refine_pose(self.camera, T_cw, points, pixels, sizes)
+        T_cw, inliers = solution
         if np.count_nonzero(inliers) < 0.6 * self.config.min_inliers:
             return False
         frame.T_cw = T_cw
