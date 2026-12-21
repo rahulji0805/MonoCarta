@@ -84,6 +84,12 @@ class Slam:
     def process(self, frame: Frame) -> FrameResult:
         """Track one image and update the map if it becomes a keyframe."""
         start = time.perf_counter()
+        height, width = frame.image.shape[:2]
+        if (width, height) != (self.camera.width, self.camera.height):
+            raise ValueError(
+                f"image is {width}x{height}, but the calibration is for "
+                f"{self.camera.width}x{self.camera.height}; calibrate with the same settings"
+            )
         features = self.extractor.extract(frame.image)
         current = TrackedFrame(
             frame.index, frame.timestamp, features, np.full(len(features), NO_POINT)

@@ -14,3 +14,6 @@ build/
 dist/
 .pytest_cache/
 .ruff_cache/
+
+# Locally built tools (OpenCV with CUDA, used only by the M7 comparison)
+/third_party/

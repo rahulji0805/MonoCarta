@@ -12,6 +12,7 @@ os.environ.setdefault("OPENBLAS_NUM_THREADS", "4")
 import numpy as np
 
 from monocarta.config import load_config
+from monocarta.display import DisplayCloud
 from monocarta.evaluate import write_tum_trajectory
 from monocarta.sources import make_source
 from monocarta.system import Status, build_slam
@@ -23,17 +24,33 @@ def main() -> None:
     parser.add_argument("--config", required=True, help="YAML file, see configs/")
     parser.add_argument("--output", default="runs/latest", help="folder for the results")
     parser.add_argument("--max-frames", type=int, help="stop early")
+    parser.add_argument("--viewer", action="store_true", help="open the live Rerun viewer")
+    parser.add_argument("--save-rrd", metavar="FILE", help="write a Rerun recording instead")
+    parser.add_argument("--display-cloud", action="store_true", help="add denser points (viewer)")
     args = parser.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(message)s")
 
     config = load_config(args.config)
-    slam = build_slam(config)
+    show = args.viewer or args.save_rrd is not None
+    cloud = None
+    slam = build_slam(config, keep_images=show and args.display_cloud)
+    if show:
+        # Imported here so that Rerun is needed only when it is used.
+        from monocarta.viewer import RerunViewer
+
+        viewer = RerunViewer(slam.camera, args.save_rrd)
+        cloud = DisplayCloud(slam.camera) if args.display_cloud else None
     times = []
     for frame in make_source(config["source"]):
         if args.max_frames is not None and frame.index >= args.max_frames:
             break
         result = slam.process(frame)
         times.append(result.milliseconds)
+        if show:
+            if cloud is not None and result.is_keyframe:
+                cloud.add_keyframe(slam.map, slam.reference)
+            points = cloud.points(slam.map) if cloud is not None else None
+            viewer.show(result, slam.map, frame.image, points)
         if frame.index % 100 == 0:
             print(
                 f"frame {frame.index:5d}  {result.status.value:12s}  "

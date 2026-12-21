@@ -32,10 +32,14 @@ class FrameSource(Protocol):
 
 
 class VideoSource:
-    """Reads a video file, turned upright and with the timestamps stored in the file."""
+    """Reads a video file, turned upright and with the timestamps stored in the file.
 
-    def __init__(self, path: str | Path) -> None:
+    `width` shrinks the frames, keeping the aspect ratio. Calibrate with the same width.
+    """
+
+    def __init__(self, path: str | Path, width: int | None = None) -> None:
         self.path = Path(path)
+        self.width = width
         if not self.path.is_file():
             raise FileNotFoundError(f"no such video: {self.path}")
 
@@ -67,7 +71,7 @@ class VideoSource:
                         fps,
                     )
                     warned = True
-                yield Frame(index, timestamp, image)
+                yield Frame(index, timestamp, _shrink(image, self.width))
                 previous = timestamp
                 index += 1
             if index == 0:
@@ -134,7 +138,7 @@ def make_source(source_config: dict[str, Any]) -> FrameSource:
     kind = source_config["type"]
     path = source_config["path"]
     if kind == "video":
-        return VideoSource(path)
+        return VideoSource(path, source_config.get("width"))
     if kind == "image_folder":
         return ImageFolderSource(path, fps=source_config["fps"])
     if kind == "tum_rgbd":
@@ -154,3 +158,11 @@ def _read_image(path: Path) -> np.ndarray:
     if image is None:
         raise ValueError(f"cannot read image: {path}")
     return image
+
+
+def _shrink(image: np.ndarray, width: int | None) -> np.ndarray:
+    if width is None or width >= image.shape[1]:
+        return image
+    height = round(image.shape[0] * width / image.shape[1])
+    # Area averaging prevents aliasing, which would create false corners.
+    return cv2.resize(image, (width, height), interpolation=cv2.INTER_AREA)

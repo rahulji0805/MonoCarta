@@ -116,7 +116,7 @@ class SyntheticExtractor:
 
 
 def image_of(frame: int) -> np.ndarray:
-    """A tiny image that carries only its frame number, read back by SyntheticExtractor."""
-    image = np.zeros((1, 1, 3), np.uint8)
+    """A black image that carries its frame number, read back by SyntheticExtractor."""
+    image = np.zeros((CAMERA.height, CAMERA.width, 3), np.uint8)
     image[0, 0, :2] = frame % 256, frame // 256
     return image

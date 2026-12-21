@@ -1,0 +1,143 @@
+"""Live viewer based on Rerun. It only reads results and can be left out entirely."""
+
+from pathlib import Path
+
+import numpy as np
+import rerun as rr
+import rerun.blueprint as rrb
+
+from monocarta.camera import Camera
+from monocarta.geometry import invert_pose
+from monocarta.map import SlamMap
+from monocarta.system import FrameResult
+
+APPLICATION_ID = "monocarta"
+BACKGROUND = [15, 17, 21]
+GRID = [32, 36, 44]
+KEYFRAME = [91, 127, 174]
+CURRENT = [255, 183, 77]
+MAPPED = [106, 224, 122]
+UNMAPPED = [255, 154, 60]
+PATH_START, PATH_END = np.array([60, 138, 224]), np.array([255, 144, 48])
+
+
+def make_blueprint() -> rrb.Blueprint:
+    """Layout: camera feed and counters at the left (30%), the 3D map filling the rest.
+
+    Rerun cannot place one view on top of another, so the feed sits beside the map instead
+    of inside its corner. The recorded video (recorder.py) has the overlay.
+    """
+    return rrb.Blueprint(
+        rrb.Horizontal(
+            rrb.Vertical(
+                rrb.Spatial2DView(origin="feed", name="Camera"),
+                rrb.TextDocumentView(origin="counters", name="Status"),
+                row_shares=[3, 2],
+            ),
+            rrb.Spatial3DView(
+                origin="world",
+                name="Map",
+                background=BACKGROUND,
+                line_grid=rrb.LineGrid3D(color=GRID),
+            ),
+            column_shares=[3, 7],
+        ),
+        collapse_panels=True,
+    )
+
+
+class RerunViewer:
+    """Sends each result to a Rerun window, or to a file if a path is given."""
+
+    def __init__(self, camera: Camera, save_path: str | Path | None = None) -> None:
+        self.camera = camera
+        self.path: list[np.ndarray] = []
+        self.shown_keyframes: set[int] = set()
+        rr.init(APPLICATION_ID, spawn=save_path is None)
+        if save_path is not None:
+            rr.save(save_path)
+        rr.send_blueprint(make_blueprint())
+
+    def show(
+        self,
+        result: FrameResult,
+        slam_map: SlamMap,
+        image: np.ndarray,
+        display_cloud: tuple[np.ndarray, np.ndarray] | None = None,
+    ) -> None:
+        """Log one processed frame. `image` is BGR."""
+        frame = result.frame
+        rr.set_time("camera_time", duration=frame.timestamp)
+        rr.log("feed", rr.Image(image, color_model="BGR").compress(jpeg_quality=80))
+        is_mapped = frame.point_ids >= 0
+        colors = np.where(is_mapped[:, None], MAPPED, UNMAPPED)
+        rr.log(
+            "feed/keypoints", rr.Points2D(frame.features.raw_keypoints, colors=colors, radii=1.5)
+        )
+        self._show_counters(result, slam_map, display_cloud)
+        if result.is_keyframe:
+            self._show_map(slam_map, display_cloud)
+        if frame.T_cw is None:
+            rr.log("world/camera", rr.Clear(recursive=True))
+            return
+        T_wc = invert_pose(frame.T_cw)
+        self.path.append(T_wc[:3, 3])
+        self._show_path()
+        self._show_frustum("world/camera", T_wc, 0.15, CURRENT)
+        targets = slam_map.positions[frame.point_ids[frame.tracked]][::6]
+        rays = np.stack([np.broadcast_to(T_wc[:3, 3], targets.shape), targets], axis=1)
+        rr.log("world/rays", rr.LineStrips3D(rays, colors=[*CURRENT, 25], radii=0.0005))
+
+    def _show_map(
+        self, slam_map: SlamMap, display_cloud: tuple[np.ndarray, np.ndarray] | None
+    ) -> None:
+        alive = np.flatnonzero(slam_map.alive)
+        is_new = slam_map.created_by[alive] == max(slam_map.keyframes)
+        colors = np.where(is_new[:, None], 255, slam_map.colors[alive])
+        rr.log("world/points", rr.Points3D(slam_map.positions[alive], colors=colors, radii=0.004))
+        for removed in self.shown_keyframes - slam_map.keyframes.keys():
+            rr.log(f"world/keyframes/{removed}", rr.Clear(recursive=True))
+        self.shown_keyframes = set(slam_map.keyframes)
+        for keyframe in slam_map.keyframes.values():
+            name = f"world/keyframes/{keyframe.id}"
+            self._show_frustum(name, invert_pose(keyframe.T_cw), 0.05, KEYFRAME)
+        if display_cloud is not None:
+            positions, colors = display_cloud
+            rr.log("world/display_cloud", rr.Points3D(positions, colors=colors, radii=0.002))
+
+    def _show_path(self) -> None:
+        if len(self.path) < 2:
+            return
+        points = np.array(self.path)
+        segments = np.stack([points[:-1], points[1:]], axis=1)
+        blend = np.linspace(0, 1, len(segments))[:, None]
+        colors = ((1 - blend) * PATH_START + blend * PATH_END).astype(np.uint8)
+        rr.log("world/path", rr.LineStrips3D(segments, colors=colors, radii=0.003))
+
+    def _show_frustum(self, name: str, T_wc: np.ndarray, depth: float, color: list[int]) -> None:
+        rr.log(name, rr.Transform3D(translation=T_wc[:3, 3], mat3x3=T_wc[:3, :3]))
+        rr.log(
+            name,
+            rr.Pinhole(
+                image_from_camera=self.camera.K,
+                resolution=[self.camera.width, self.camera.height],
+                image_plane_distance=depth,
+                color=color,
+            ),
+        )
+
+    def _show_counters(
+        self,
+        result: FrameResult,
+        slam_map: SlamMap,
+        display_cloud: tuple[np.ndarray, np.ndarray] | None,
+    ) -> None:
+        lines = [
+            f"## {result.status.value}",
+            f"- map points: {slam_map.num_points}",
+            f"- keyframes: {len(slam_map.keyframes)}",
+            f"- time per frame: {result.milliseconds:.0f} ms",
+        ]
+        if display_cloud is not None:
+            lines.append(f"- display cloud: {len(display_cloud[0])} points (not used for tracking)")
+        rr.log("counters", rr.TextDocument("\n".join(lines), media_type="text/markdown"))

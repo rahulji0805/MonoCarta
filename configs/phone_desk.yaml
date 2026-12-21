@@ -1,0 +1,18 @@
+# My own desk video.
+# 1. Record a chessboard video and run: uv run python apps/calibrate.py board.mp4
+# 2. Replace the camera section below with its output.
+# 3. Put the desk video at the path below.
+source:
+  type: video
+  path: data/phone/desk.mp4
+  width: 960
+
+# PLACEHOLDER: typical values of a phone main camera, NOT calibrated.
+camera:
+  fx: 750.0
+  fy: 750.0
+  cx: 480.0
+  cy: 270.0
+  width: 960
+  height: 540
+  dist_coeffs: []

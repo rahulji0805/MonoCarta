@@ -11,6 +11,14 @@ dependencies = [
     "scipy>=1.18",
 ]
 
+[project.optional-dependencies]
+viewer = ["rerun-sdk>=0.47"]
+# ALIKED + LightGlue. LightGlue is not on PyPI, so it is pinned to a commit below.
+learned = ["torch>=2.16", "lightglue"]
+
+[tool.uv.sources]
+lightglue = { git = "https://github.com/cvg/LightGlue", rev = "5a650c444718caffc2669dc0094cde908f42dd73" }
+
 [dependency-groups]
 dev = [
     "pytest>=9.0",

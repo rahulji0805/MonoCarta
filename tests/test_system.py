@@ -36,7 +36,7 @@ def test_two_view_accuracy_without_noise(flat):
     poses = scene.trajectory.poses_cw
     truth = poses[30] @ invert_pose(poses[0])
     if flat and result is None:
-        pytest.skip("a perfect plane is ambiguous; refusing is correct")
+        return  # a perfect plane has two valid motions, so refusing is correct
     angle = rotation_angles((result.T_21[:3, :3] @ truth[:3, :3].T)[None])[0]
     assert np.rad2deg(angle) < 0.1
     directions = [t / np.linalg.norm(t) for t in (result.T_21[:3, 3], truth[:3, 3])]
@@ -104,3 +104,9 @@ def test_map_ids_survive_removal_and_merging():
 )
 def test_keyframe_decision(gap, tracked, expected):
     assert needs_keyframe(gap, tracked, reference_points=100, config=TrackerConfig()) is expected
+
+
+def test_wrong_image_size_is_refused():
+    slam = Slam(CAMERA, SyntheticExtractor(make_scene()), DescriptorMatcher())
+    with pytest.raises(ValueError, match="calibration is for 640x480"):
+        slam.process(Frame(0, 0.0, np.zeros((640, 480, 3), np.uint8)))
