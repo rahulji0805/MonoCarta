@@ -25,7 +25,10 @@ dev = [
     "ruff>=0.17",
     # Used only to cross-check our ATE/RPE numbers. GPL: run it, never copy from it.
     "evo>=1.30",
+    "matplotlib>=3.10",  # benchmark plots
 ]
+# Builds the CUDA extension, see cpp/README.md
+cuda = ["pybind11>=2.13"]
 
 [build-system]
 requires = ["hatchling"]
