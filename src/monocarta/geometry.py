@@ -80,4 +80,42 @@ def umeyama_sim3(points_src: np.ndarray, points_dst: np.ndarray) -> Sim3:
             set lies on one line, which leaves the rotation about that line undetermined.
             The message must contain "shape", "3 points", "variance" or "line" respectively.
     """
-    raise NotImplementedError("[ME] umeyama_sim3 is written by the project author")
+    points_src = np.asarray(points_src, dtype=np.float64)
+    points_dst = np.asarray(points_dst, dtype=np.float64)
+    if points_src.shape != points_dst.shape or points_src.ndim != 2 or points_src.shape[1] != 3:
+        raise ValueError(
+            f"both inputs need the same shape (N, 3), got {points_src.shape} and {points_dst.shape}"
+        )
+    count = len(points_src)
+    if count < 3:
+        raise ValueError(f"at least 3 points are needed, got {count}")
+    _check_spread(points_src, "points_src")
+    _check_spread(points_dst, "points_dst")
+
+    # Removing the means separates the translation from the rotation and scale.
+    mean_src, mean_dst = points_src.mean(axis=0), points_dst.mean(axis=0)
+    centered_src, centered_dst = points_src - mean_src, points_dst - mean_dst
+    var_src = np.mean(np.sum(centered_src**2, axis=1))
+    # Points are rows, so this product is the mean of dst_i * src_i^T.
+    sigma = centered_dst.T @ centered_src / count
+
+    U, singular_values, Vt = np.linalg.svd(sigma)
+    # U * V^T alone may be a reflection. Flipping the weakest direction costs least.
+    signs = np.array([1.0, 1.0, np.sign(np.linalg.det(U) * np.linalg.det(Vt))])
+    R_dst_src = (U * signs) @ Vt
+    scale = float(np.sum(singular_values * signs) / var_src)
+    t_dst_src = mean_dst - scale * R_dst_src @ mean_src
+    return Sim3(scale, R_dst_src, t_dst_src)
+
+
+def _check_spread(points: np.ndarray, name: str) -> None:
+    """Raise if points (N, 3) are all identical or all on one line."""
+    # Singular values measure the spread along the three principal directions.
+    centered = points - points.mean(axis=0)
+    spread = np.linalg.svd(centered, compute_uv=False)
+    # Thresholds are relative to the coordinates, because rounding error is too.
+    rounding = 1e-12 * np.linalg.norm(points)
+    if spread[0] <= rounding:
+        raise ValueError(f"{name} has zero variance: all points are identical")
+    if spread[1] <= max(rounding, 1e-6 * spread[0]):
+        raise ValueError(f"{name} lies on one line, so the rotation is undetermined")
