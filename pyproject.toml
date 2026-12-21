@@ -44,3 +44,5 @@ select = ["E", "F", "I", "UP", "B", "NPY", "ANN", "D103"]
 
 [tool.ruff.lint.per-file-ignores]
 "tests/*" = ["ANN", "D103"]
+"apps/*" = ["E402"]
+"scripts/*" = ["E402"]

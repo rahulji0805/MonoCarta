@@ -1,0 +1,218 @@
+"""Estimates the camera pose of each new frame against the map."""
+
+from dataclasses import dataclass
+
+import cv2
+import numpy as np
+
+from monocarta.camera import Camera
+from monocarta.geometry import invert_pose, make_pose, transform_points
+from monocarta.map import NO_POINT, KeyFrame, SlamMap, TrackedFrame
+from monocarta.matching import Matcher
+from monocarta.optimizer import refine_pose
+
+
+@dataclass(frozen=True)
+class TrackerConfig:
+    """Search windows, acceptance thresholds and the keyframe rule."""
+
+    search_radius_px: float = 15.0  # after motion prediction
+    refine_radius_px: float = 4.0  # after the pose is roughly known
+    min_inliers: int = 25
+    min_inliers_relocalize: int = 40
+    local_keyframes: int = 12
+    ransac_error_px: float = 4.0
+    min_keyframe_gap: int = 2  # frames
+    max_keyframe_gap: int = 20  # frames
+    keyframe_point_ratio: float = 0.75
+    seed: int = 0
+
+
+class Tracker:
+    """Constant-velocity prediction, projection-guided matching, PnP and pose refinement."""
+
+    def __init__(self, camera: Camera, matcher: Matcher, config: TrackerConfig) -> None:
+        self.camera = camera
+        self.matcher = matcher
+        self.config = config
+        self.last_frame: TrackedFrame | None = None
+        self.velocity = np.eye(4)  # T_current_last, assumed equal for the next frame
+
+    def track(self, frame: TrackedFrame, slam_map: SlamMap, reference: KeyFrame) -> bool:
+        """Set the pose and point IDs of the frame. Returns False if tracking failed."""
+        last = self.last_frame
+        last.point_ids = slam_map.resolve(last.point_ids)
+        local_ids = self.local_point_ids(slam_map, last.point_ids)
+        predicted = self.velocity @ last.T_cw
+
+        found = self._track_from_prediction(frame, slam_map, local_ids, predicted)
+        if not found:
+            # A sudden motion breaks the prediction, but the view still overlaps the keyframe.
+            found = self._track_from_keyframe(frame, slam_map, reference)
+        if found:
+            found = self._track_local_map(frame, slam_map, self.config.min_inliers)
+        if found:
+            self.velocity = frame.T_cw @ invert_pose(last.T_cw)
+            self.last_frame = frame
+        return found
+
+    def relocalize(self, frame: TrackedFrame, slam_map: SlamMap, max_candidates: int = 4) -> bool:
+        """Find the pose without any prediction, by recognizing a known keyframe."""
+        keyframes = list(slam_map.keyframes.values())
+        votes = self.matcher.similarity_votes(
+            frame.features, [k.features.descriptors[k.tracked] for k in keyframes]
+        )
+        for index in np.argsort(-votes)[:max_candidates]:
+            if self._track_from_keyframe(
+                frame, slam_map, keyframes[index]
+            ) and self._track_local_map(frame, slam_map, self.config.min_inliers_relocalize):
+                self.last_frame = frame
+                self.velocity = np.eye(4)
+                return True
+        return False
+
+    def local_point_ids(self, slam_map: SlamMap, seen_ids: np.ndarray) -> np.ndarray:
+        """Points of the keyframes that share the most points with seen_ids."""
+        neighbours = list(slam_map.shared_points(seen_ids))[: self.config.local_keyframes]
+        return slam_map.points_seen_by(neighbours)
+
+    def _track_from_prediction(
+        self,
+        frame: TrackedFrame,
+        slam_map: SlamMap,
+        local_ids: np.ndarray,
+        predicted: np.ndarray,
+    ) -> bool:
+        for widen in (1.0, 2.5):
+            matches = self._match_points(
+                frame, slam_map, local_ids, predicted, widen * self.config.search_radius_px
+            )[0]
+            if self._solve_pnp(frame, slam_map, matches):
+                return True
+        return False
+
+    def _track_from_keyframe(
+        self, frame: TrackedFrame, slam_map: SlamMap, keyframe: KeyFrame
+    ) -> bool:
+        matches = self.matcher.match(keyframe.features, frame.features)
+        ids = keyframe.point_ids[matches[:, 0]]
+        has_point = ids != NO_POINT
+        return self._solve_pnp(
+            frame, slam_map, np.column_stack([ids[has_point], matches[has_point, 1]])
+        )
+
+    def _track_local_map(self, frame: TrackedFrame, slam_map: SlamMap, min_inliers: int) -> bool:
+        """Match every nearby map point around the now accurate pose, and refine."""
+        local_ids = self.local_point_ids(slam_map, frame.point_ids)
+        matches, visible_ids = self._match_points(
+            frame, slam_map, local_ids, frame.T_cw, self.config.refine_radius_px
+        )
+        if len(matches) < min_inliers:
+            return False
+        ids, indices = matches.T
+        features = frame.features
+        T_cw, inliers = refine_pose(
+            self.camera,
+            frame.T_cw,
+            slam_map.positions[ids],
+            features.keypoints[indices],
+            features.sizes[indices],
+        )
+        if np.count_nonzero(inliers) < min_inliers:
+            return False
+        frame.T_cw = T_cw
+        self._assign(frame, matches[inliers])
+        slam_map.visible_count[visible_ids] += 1
+        slam_map.found_count[ids[inliers]] += 1
+        return True
+
+    def _match_points(
+        self,
+        frame: TrackedFrame,
+        slam_map: SlamMap,
+        ids: np.ndarray,
+        T_cw: np.ndarray,
+        radius: float,
+    ) -> tuple[np.ndarray, np.ndarray]:
+        """Project map points and match them. Returns (point ID, feature index) pairs (M, 2),
+        and the IDs of all points that should be visible."""
+        pixels, sizes, visible = predict_view(
+            self.camera, slam_map, ids, T_cw, frame.features.has_scale
+        )
+        visible_ids = ids[visible]
+        matches = self.matcher.match_projected(
+            slam_map.descriptors[visible_ids],
+            pixels[visible],
+            sizes[visible],
+            radius,
+            frame.features,
+        )
+        return np.column_stack([visible_ids[matches[:, 0]], matches[:, 1]]), visible_ids
+
+    def _solve_pnp(self, frame: TrackedFrame, slam_map: SlamMap, matches: np.ndarray) -> bool:
+        """Pose from (point ID, feature index) pairs with RANSAC, then refinement."""
+        if len(matches) < self.config.min_inliers:
+            return False
+        ids, indices = matches.T
+        points, pixels = slam_map.positions[ids], frame.features.keypoints[indices]
+        cv2.setRNGSeed(self.config.seed)
+        ok, rotation_vector, t_cw, inlier_rows = cv2.solvePnPRansac(
+            points,
+            pixels,
+            self.camera.K,
+            None,
+            iterationsCount=200,
+            reprojectionError=self.config.ransac_error_px,
+            confidence=0.999,
+            flags=cv2.SOLVEPNP_EPNP,
+        )
+        if not ok or inlier_rows is None or len(inlier_rows) < 0.6 * self.config.min_inliers:
+            return False
+        T_cw = make_pose(cv2.Rodrigues(rotation_vector)[0], t_cw.ravel())
+        sizes = frame.features.sizes[indices]
+        T_cw, inliers = refine_pose(self.camera, T_cw, points, pixels, sizes)
+        if np.count_nonzero(inliers) < 0.6 * self.config.min_inliers:
+            return False
+        frame.T_cw = T_cw
+        self._assign(frame, matches[inliers])
+        return True
+
+    @staticmethod
+    def _assign(frame: TrackedFrame, matches: np.ndarray) -> None:
+        frame.point_ids = np.full(len(frame.features), NO_POINT)
+        frame.point_ids[matches[:, 1]] = matches[:, 0]
+
+
+def predict_view(
+    camera: Camera, slam_map: SlamMap, ids: np.ndarray, T_cw: np.ndarray, has_scale: bool
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Predict where points (P,) appear: pixels (P, 2), keypoint sizes (P,), visible mask (P,)."""
+    positions = slam_map.positions[ids]
+    pixels = camera.project(transform_points(T_cw, positions))
+    directions = positions - invert_pose(T_cw)[:3, 3]
+    distances = np.linalg.norm(directions, axis=1)
+    view_cosine = np.sum(directions * slam_map.normals[ids], axis=1) / distances
+    # Descriptors change too much when a point is seen from more than 60 degrees to the side.
+    visible = camera.contains(pixels) & (view_cosine > 0.5)
+    if not has_scale:
+        return pixels, np.ones(len(ids)), visible
+    sizes = slam_map.world_sizes[ids] / distances
+    # Outside this range the point is too small or too large for any pyramid level.
+    visible &= (sizes > 0.7) & (sizes < 6.0)
+    return pixels, np.clip(sizes, 1.0, None), visible
+
+
+def needs_keyframe(
+    frames_since_keyframe: int, tracked_points: int, reference_points: int, config: TrackerConfig
+) -> bool:
+    """Decide whether the current frame should enter the map.
+
+    A keyframe is due when the view has changed so much that a good part of the reference
+    keyframe's points is gone, or when a long time has passed. The minimum gap stops a burst
+    of near-identical keyframes, which adds cost but no parallax.
+    """
+    if frames_since_keyframe < config.min_keyframe_gap:
+        return False
+    if frames_since_keyframe >= config.max_keyframe_gap:
+        return True
+    return tracked_points < config.keyframe_point_ratio * reference_points

@@ -40,6 +40,14 @@ class Camera:
         v = self.fy * points_cam[:, 1] / safe_depth + self.cy
         return np.column_stack([u, v])
 
+    def rays(self, pixels: np.ndarray) -> np.ndarray:
+        """Normalized coordinates (N, 2) of undistorted pixels (N, 2): the point at depth 1."""
+        return (pixels - [self.cx, self.cy]) / [self.fx, self.fy]
+
+    def contains(self, pixels: np.ndarray) -> np.ndarray:
+        """Whether each pixel (N, 2) lies inside the image, (N,) bool. NaN counts as outside."""
+        return np.all((pixels >= 0) & (pixels < [self.width, self.height]), axis=1)
+
     def undistort_points(self, pixels: np.ndarray) -> np.ndarray:
         """Map raw pixels (N, 2) to where an ideal pinhole camera would see them, (N, 2)."""
         pixels = np.asarray(pixels, dtype=np.float64)

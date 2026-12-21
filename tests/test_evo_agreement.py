@@ -6,7 +6,6 @@ from evo.core import metrics, sync
 from evo.core.units import Unit
 from evo.tools import file_interface
 from scipy.spatial.transform import Rotation
-from synthetic import make_trajectory
 
 from monocarta.evaluate import (
     Trajectory,
@@ -15,6 +14,7 @@ from monocarta.evaluate import (
     write_tum_trajectory,
 )
 from monocarta.geometry import invert_pose, make_pose
+from synthetic import make_trajectory
 
 
 def drifting_copy(reference: Trajectory) -> Trajectory:
