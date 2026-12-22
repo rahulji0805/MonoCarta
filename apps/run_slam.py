@@ -5,7 +5,10 @@ import json
 import logging
 import os
 import signal
+import sys
+import threading
 import time
+from importlib.util import find_spec
 from pathlib import Path
 from typing import Any
 
@@ -15,17 +18,18 @@ os.environ.setdefault("OPENBLAS_NUM_THREADS", "4")
 
 import numpy as np
 
-from monocarta.cloud import CleanupConfig
+from monocarta.cloud import CleanupConfig, clean_cloud
 from monocarta.config import load_config
 from monocarta.diagnostics import TrackingLog
 from monocarta.display import DisplayCloud
 from monocarta.evaluate import write_tum_trajectory
 from monocarta.export import camera_source, export_results
+from monocarta.mesh import Mesh, build_mesh
 from monocarta.profiles import list_profiles, load_profile, use_profile
 from monocarta.profiling import attach_timer
 from monocarta.quickstart import GUESSED_CAMERA, config_for_video, config_for_webcam
 from monocarta.sources import FrameSource, make_source
-from monocarta.system import Status, build_slam
+from monocarta.system import Slam, Status, build_slam
 from monocarta.webcam import WebcamSource
 
 
@@ -62,11 +66,17 @@ def parse_arguments() -> argparse.Namespace:
         action="store_true",
         help="after the last frame, build a detailed cloud (needs PyTorch, best on a GPU)",
     )
+    parser.add_argument("--stop-on-stdin", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument(
         "--export", action="store_true", help="save the clouds as PLY, and metadata.json"
     )
     parser.add_argument(
         "--profile", action="store_true", help="measure the time of every stage (profile.json)"
+    )
+    parser.add_argument(
+        "--mesh",
+        action="store_true",
+        help="also export a surface of the detailed cloud (needs --detailed --export)",
     )
     clean = parser.add_argument_group(
         "clean-up of the exported clouds",
@@ -104,6 +114,11 @@ def parse_arguments() -> argparse.Namespace:
         )
     except ValueError as error:
         parser.error(str(error))
+    if args.mesh:
+        if not (args.detailed and args.export):
+            parser.error("--mesh is made from the detailed cloud: add --detailed --export")
+        if find_spec("skimage") is None:
+            parser.error("--mesh needs scikit-image: uv sync --inexact --extra mesh")
     if args.cleanup.enabled and not args.export:
         parser.error("the clean-up options change exported files only: add --export")
     if args.detailed and not (args.export or args.viewer or args.save_rrd):
@@ -115,10 +130,19 @@ class StopRequest:
     """The first Ctrl+C ends the run after the current frame, and everything is still saved.
     The second one stops the program at once."""
 
-    def __init__(self, source: FrameSource) -> None:
+    def __init__(self, source: FrameSource, listen: bool) -> None:
+        """With `listen`, the line "stop" on the standard input does the same. The start screen
+        uses this, because Windows has no gentle way to end another program."""
         self.source = source
         self.requested = False
         signal.signal(signal.SIGINT, self._handle)
+        if listen:
+            threading.Thread(target=self._listen, daemon=True).start()
+
+    def _listen(self) -> None:
+        for line in sys.stdin:
+            if line.strip() == "stop":
+                self.request()
 
     def _handle(self, *_: object) -> None:
         signal.signal(signal.SIGINT, signal.default_int_handler)
@@ -196,7 +220,7 @@ def main() -> None:
     times = []
     log = TrackingLog()
     source = webcam or make_source(config["source"])
-    stop = StopRequest(source)
+    stop = StopRequest(source, args.stop_on_stdin)
     for frame in source:
         if stop.requested or (args.max_frames is not None and frame.index >= args.max_frames):
             break
@@ -254,8 +278,20 @@ def main() -> None:
         print(f"detailed view    {len(detailed[0])} points in {time.perf_counter() - start:.0f} s")
     if args.export:
         dropped = None if webcam is None else webcam.dropped
-        metadata = export_results(output, slam, config, detailed, args.cleanup, dropped)
+        mesh = make_mesh(slam, detailed, args.cleanup) if args.mesh else None
+        metadata = export_results(output, slam, config, detailed, args.cleanup, dropped, mesh)
         print_export(output, metadata)
+
+
+def make_mesh(slam: Slam, detailed: tuple[np.ndarray, np.ndarray], cleanup: CleanupConfig) -> Mesh:
+    """Surface of the detailed cloud, cleaned first if the user asked for that."""
+    print("mesh             building")
+    start = time.perf_counter()
+    cloud = clean_cloud(*detailed, cleanup)
+    centers = np.array([k.center_w for k in slam.map.keyframes.values()]).reshape(-1, 3)
+    mesh = build_mesh(cloud.points, cloud.colors, centers)
+    print(f"mesh             {len(mesh.faces)} faces in {time.perf_counter() - start:.0f} s")
+    return mesh
 
 
 def print_export(folder: Path, metadata: dict[str, Any]) -> None:
@@ -270,6 +306,12 @@ def print_export(folder: Path, metadata: dict[str, Any]) -> None:
             removed = ", ".join(f"{k} -{n}" for k, n in cleaned["removed"].items())
             path = folder / cleaned["file"]
             print(f"exported         {path} ({cleaned['points']} points: {removed})")
+    if "mesh" in metadata:
+        mesh = metadata["mesh"]
+        if mesh["file"] is None:
+            print("exported         no mesh: the detailed cloud has too few points")
+        else:
+            print(f"exported         {folder / mesh['file']} ({mesh['faces']} faces)")
     print(f"exported         {folder / 'metadata.json'}")
 
 

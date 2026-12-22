@@ -11,6 +11,7 @@ import numpy as np
 
 from monocarta.cloud import CleanupConfig, clean_cloud, scene_size
 from monocarta.map import SlamMap
+from monocarta.mesh import Mesh
 from monocarta.system import Slam
 
 CAMERA_SOURCES = ("calibrated", "estimated", "guessed", "unknown")
@@ -23,8 +24,10 @@ SCALE = "arbitrary: one camera cannot measure size, so lengths have no unit"
 Cloud = tuple[np.ndarray, np.ndarray]  # points (N, 3) and RGB colors (N, 3) uint8
 
 
-def write_ply(path: Path, points: np.ndarray, colors: np.ndarray) -> None:
-    """Write a binary PLY file with float32 positions and 8-bit RGB colors."""
+def write_ply(
+    path: Path, points: np.ndarray, colors: np.ndarray, faces: np.ndarray | None = None
+) -> None:
+    """Write a binary PLY file with float32 positions, 8-bit RGB colors and optional triangles."""
     points, colors = np.asarray(points), np.asarray(colors)
     if points.ndim != 2 or points.shape[1] != 3 or colors.shape != points.shape:
         raise ValueError(f"expected (N, 3) arrays, got {points.shape} and {colors.shape}")
@@ -43,11 +46,17 @@ def write_ply(path: Path, points: np.ndarray, colors: np.ndarray) -> None:
         f"element vertex {len(points)}",
         *[f"property float {n}" for n in "xyz"],
         *[f"property uchar {n}" for n in ("red", "green", "blue")],
-        "end_header",
     ]
+    if faces is not None:
+        header += [f"element face {len(faces)}", "property list uchar int vertex_indices"]
+    header.append("end_header")
     with open(path, "wb") as file:
         file.write(("\n".join(header) + "\n").encode("ascii"))
         file.write(vertices.tobytes())
+        if faces is not None:
+            triangles = np.empty(len(faces), dtype=[("count", "u1"), ("rows", "<i4", 3)])
+            triangles["count"], triangles["rows"] = 3, faces
+            file.write(triangles.tobytes())
 
 
 def map_cloud(slam_map: SlamMap) -> Cloud:
@@ -63,8 +72,9 @@ def export_results(
     detailed: Cloud | None = None,
     cleanup: CleanupConfig | None = None,
     dropped_frames: int | None = None,
+    mesh: Mesh | None = None,
 ) -> dict[str, Any]:
-    """Write map.ply, detailed.ply if given, cleaned copies if asked for, and metadata.json.
+    """Write map.ply, detailed.ply and mesh.ply if given, cleaned copies, and metadata.json.
 
     `dropped_frames` counts the images of a live camera that came too fast to be processed.
     Returns the metadata. A cloud without points is not written.
@@ -81,6 +91,15 @@ def export_results(
     if dropped_frames is not None:
         metadata["frames"]["dropped"] = dropped_frames
     metadata["clouds"] = described
+    if mesh is not None:
+        has_faces = len(mesh.faces) > 0
+        if has_faces:
+            write_ply(folder / "mesh.ply", mesh.vertices, mesh.colors, mesh.faces)
+        metadata["mesh"] = {
+            "file": "mesh.ply" if has_faces else None,
+            "vertices": len(mesh.vertices),
+            "faces": len(mesh.faces),
+        }
     metadata["cleanup"] = {"enabled": cleanup.enabled, **asdict(cleanup)}
     text = json.dumps(metadata, indent=2, default=str)
     (folder / "metadata.json").write_text(text + "\n", encoding="utf-8")

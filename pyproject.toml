@@ -21,6 +21,9 @@ viewer = ["rerun-sdk>=0.47"]
 # ALIKED + LightGlue. LightGlue is not on PyPI, so it is pinned to a commit below.
 learned = ["torch>=2.16", "torchvision", "lightglue"]
 
+# A surface from the detailed cloud, see src/monocarta/mesh.py
+mesh = ["scikit-image>=0.26"]
+
 # On Windows, PyPI has only the CPU version of PyTorch.
 [[tool.uv.index]]
 name = "pytorch-cuda"

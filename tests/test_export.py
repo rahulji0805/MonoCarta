@@ -14,11 +14,14 @@ from monocarta.system import Slam
 from synthetic import CAMERA, SyntheticExtractor, image_of, make_scene
 
 
+def read_header(path):
+    header, body = path.read_bytes().split(b"end_header\n", 1)
+    return header.decode("ascii").splitlines(), body
+
+
 def read_ply(path):
     """An independent reader that trusts only the header."""
-    data = path.read_bytes()
-    header, body = data.split(b"end_header\n", 1)
-    lines = header.decode("ascii").splitlines()
+    lines, body = read_header(path)
     assert lines[:2] == ["ply", "format binary_little_endian 1.0"]
     count = int(next(line for line in lines if line.startswith("element vertex")).split()[-1])
     types = {"float": "<f4", "uchar": "u1"}
