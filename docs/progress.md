@@ -108,3 +108,11 @@ setup, and both runs were byte-identical. So the trajectories must stay **identi
 - Checked: baseline identical; mesh of `phone_desk` (400 frames) seen in a picture; the live camera
   path with a recorded video at camera speed; the start screen seen in pictures; Stop on the real
   program. Needs manual check: a full run started from the window, and opening the folder.
+
+## Final round (branch `final-polish`)
+
+- GitHub: main merged and pushed; pull request 1 is `improvements` into main.
+- Loop closure: retrieval and the adjustment after a loop are faster, with identical trajectories.
+- The build spec is replaced by [design.md](design.md), which also keeps what was useful in this file.
+- README commands were run; listing profiles now says so when there are none.
+- Left out: the README section on AI assistance, because the answers were blank.

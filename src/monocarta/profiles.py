@@ -124,3 +124,12 @@ def _path(name: str, folder: Path) -> Path:
             f"{name!r} cannot be a profile name; use letters, digits, spaces, '-', '_' and '.'"
         )
     return folder / f"{name}.yaml"
+
+
+def print_profiles() -> None:
+    """Show the stored profiles, or say how to make one."""
+    profiles = list_profiles()
+    for profile in profiles:
+        print(profile.describe())
+    if not profiles:
+        print("no camera profiles yet; make one with apps/calibrate.py VIDEO --save NAME")

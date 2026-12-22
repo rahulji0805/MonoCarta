@@ -10,7 +10,7 @@ from dataclasses import asdict
 import yaml
 
 from monocarta.calibration import calibrate, find_board, select_diverse_views
-from monocarta.profiles import list_profiles, save_profile
+from monocarta.profiles import print_profiles, save_profile
 from monocarta.sources import VideoSource
 
 
@@ -26,8 +26,7 @@ def main() -> None:
     parser.add_argument("--every", type=int, default=10, help="use every n-th frame")
     args = parser.parse_args()
     if args.list:
-        for profile in list_profiles():
-            print(profile.describe())
+        print_profiles()
         return
     if args.video is None:
         parser.error("give the chessboard video")

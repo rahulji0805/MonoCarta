@@ -25,7 +25,7 @@ from monocarta.display import DisplayCloud
 from monocarta.evaluate import write_tum_trajectory
 from monocarta.export import camera_source, export_results
 from monocarta.mesh import Mesh, build_mesh
-from monocarta.profiles import list_profiles, load_profile, use_profile
+from monocarta.profiles import load_profile, print_profiles, use_profile
 from monocarta.profiling import attach_timer
 from monocarta.quickstart import GUESSED_CAMERA, config_for_video, config_for_webcam
 from monocarta.sources import FrameSource, make_source
@@ -191,8 +191,7 @@ def main() -> None:
     """Process every frame, then save the results and print a summary."""
     args = parse_arguments()
     if args.list_cameras:
-        for profile in list_profiles():
-            print(profile.describe())
+        print_profiles()
         return
     logging.basicConfig(level=logging.INFO, format="%(message)s")
 

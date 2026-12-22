@@ -5,6 +5,7 @@ import cv2
 import numpy as np
 import pytest
 
+from monocarta import profiles
 from monocarta.camera import Camera
 from monocarta.config import load_config
 from monocarta.export import camera_source
@@ -112,3 +113,9 @@ def test_command_line_warns_about_a_guess_and_explains_errors(tmp_path):
     done = run("--video", str(video), "--camera", "does not exist")
     assert done.returncode == 1
     assert done.stderr.startswith("error: no camera profile 'does not exist'")
+
+
+def test_an_empty_list_says_how_to_make_a_profile(monkeypatch, capsys):
+    monkeypatch.setattr(profiles, "list_profiles", lambda: [])
+    profiles.print_profiles()
+    assert "--save NAME" in capsys.readouterr().out
