@@ -131,6 +131,7 @@ guesses. This view is for looking only: it never feeds back into tracking or the
 images, ALIKED + LightGlue is more accurate than ORB and also faster, but it needs a GPU. In
 simulated low light neither is clearly better. Under strong motion blur the learned frontend
 loses tracking first.
+*(The blur finding used an older blur simulation and is being re-measured.)*
 
 ATE is the median of 5 runs, over tracked frames only, so read it with the share of tracked frames:
 
@@ -148,6 +149,8 @@ ATE is the median of 5 runs, over tracked frames only, so read it with the share
 | `fr1_desk`, 2.5% of the light | 2.9 cm | 65% | 2.9 cm | 98% |
 | `fr1_xyz`, 16 px blur | 3.1 cm | 73% | 1.0 cm | 29% |
 | `fr1_xyz`, 24 px blur | 7.4 cm | 59% | - | 0% |
+
+*The two blur rows used an older blur simulation and are being re-measured.*
 
 | Frames per second | ORB | ORB + CUDA matcher | ALIKED + LightGlue (GPU) |
 |---|---|---|---|
