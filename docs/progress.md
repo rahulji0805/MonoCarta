@@ -12,8 +12,8 @@ setup, and both runs were byte-identical. So the trajectories must stay **identi
 | 1 Export and clean-up | done |
 | 2 Tracking diagnostics and viewer | done |
 | 3 Calibration profiles | done |
-| 4 Profiling, background mapping | next |
-| 5 Webcam | open |
+| 4 Profiling, background mapping | profiling done; background mapping left out |
+| 5 Webcam | next |
 | 6 Mesh, GUI, docs | open |
 
 ## Phase 1: export and clean-up
@@ -58,3 +58,15 @@ setup, and both runs were byte-identical. So the trajectories must stay **identi
 - Checked: baseline identical; calibrated `board2.mp4` (7x7 inner corners), used the profile for
   `desk.mp4`, and removed it again. The start screen was tested in a hidden window.
 - Problem found and fixed: a wrong `--corners` ended in a traceback; it now explains itself.
+
+## Phase 4: profiling and background mapping
+
+- New: `profiling.py`, `--profile`, [profiling.md](profiling.md) with all numbers.
+- Decisions
+  - The timer wraps the methods of one run from outside, so the SLAM code has no timing calls.
+  - Mapping is the largest stage (39% to 44%), so background mapping was built and compared: 2 to 4
+    times faster, but with ORB it missed loops and had one very bad run. By the rule "clearly better
+    or left out" it is **left out**. The code is kept outside Git, in
+    `runs/improvements/async_code` (a patch for `system.py` and `map.py`, and its tests).
+- Checked: baseline identical with the profiler; also identical with the background code present but
+  switched off, before it was removed.
