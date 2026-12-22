@@ -3,6 +3,7 @@
 import argparse
 import logging
 import os
+from dataclasses import replace
 from pathlib import Path
 
 os.environ.setdefault("OPENBLAS_NUM_THREADS", "4")
@@ -18,7 +19,7 @@ from monocarta.system import FrameResult, Slam, build_slam
 
 SIZE = (1280, 720)
 NEW_POINT_KEYFRAMES = 1  # points stay white until this many further keyframes exist
-FINAL_ORBIT_SECONDS = 8
+FINAL_ORBIT_SECONDS = 12  # one full turn around the finished map
 
 
 def main() -> None:
@@ -28,6 +29,9 @@ def main() -> None:
     parser.add_argument("--output", default="runs/demo", help="folder for demo.mp4 and demo.gif")
     parser.add_argument("--max-frames", type=int)
     parser.add_argument("--no-display-cloud", action="store_true", help="show only the SLAM map")
+    parser.add_argument(
+        "--detailed", action="store_true", help="end with the detailed cloud (needs PyTorch)"
+    )
     parser.add_argument("--color-by-height", action="store_true")
     args = parser.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(message)s")
@@ -50,6 +54,16 @@ def main() -> None:
         raise SystemExit("the map was never initialized; nothing to record")
 
     final = final_snapshot(slam, cloud, snapshots[-1])
+    final_note = "final map"
+    if args.detailed:
+        # Imported here because PyTorch is optional.
+        from monocarta.dense import dense_cloud
+
+        points, colors = dense_cloud(slam.camera, slam.map)
+        final = replace(
+            final, display_points=points, display_colors=colors, T_cw=None, is_detailed=True
+        )
+        final_note = "detailed view, computed after the last frame"
     centers = slam.trajectory().centers_w
     renderer = make_renderer(slam, final, centers, args.color_by_height)
     output = Path(args.output)
@@ -67,8 +81,8 @@ def main() -> None:
         writer.write(renderer.draw(snapshot, orbit_angle(index / fps), note))
     end = len(snapshots) / fps
     for index in range(int(FINAL_ORBIT_SECONDS * fps)):
-        angle = orbit_angle(end) + 45 * index / fps / FINAL_ORBIT_SECONDS * 2
-        writer.write(renderer.draw(final, angle, "final map"))
+        angle = orbit_angle(end) + 360 * index / fps / FINAL_ORBIT_SECONDS
+        writer.write(renderer.draw(final, angle, final_note))
     writer.close()
     export_gif(output / "demo.mp4", output / "demo.gif")
     print(f"wrote {output / 'demo.mp4'} and {output / 'demo.gif'}")

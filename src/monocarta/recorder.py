@@ -26,7 +26,7 @@ MAPPED = (0x7A, 0xE0, 0x6A)
 UNMAPPED = (0x3C, 0x9A, 0xFF)
 TEXT = (0xD8, 0xD8, 0xD8)
 NEAR = 0.05
-GIF_SECONDS = 12
+GIF_SECONDS = 14
 
 
 @dataclass(frozen=True)
@@ -47,6 +47,7 @@ class Snapshot:
     path: np.ndarray  # (P, 3) camera centres so far
     keyframe_poses: np.ndarray  # (F, 4, 4) T_cw
     milliseconds: float
+    is_detailed: bool = False  # display_points are the detailed cloud, shown on its own
 
 
 class SceneRenderer:
@@ -77,10 +78,10 @@ class SceneRenderer:
         canvas = np.full((self.height, self.width, 3), BACKGROUND, np.uint8)
         T_vw = orbit_pose(self.focus, self.radius, angle_deg) @ self.T_display_w
         self._draw_grid(canvas, T_vw @ invert_pose(self.T_display_w))
-        if len(snapshot.display_points):
-            self._draw_points(canvas, T_vw, snapshot.display_points, snapshot.display_colors, 0.6)
-        colors = np.where(snapshot.is_new[:, None], 255, snapshot.colors)
-        self._draw_points(canvas, T_vw, snapshot.points, colors, 0.9)
+        self._draw_points(canvas, T_vw, snapshot.display_points, snapshot.display_colors, 0.6)
+        if not snapshot.is_detailed:
+            colors = np.where(snapshot.is_new[:, None], 255, snapshot.colors)
+            self._draw_points(canvas, T_vw, snapshot.points, colors, 0.9)
         for T_cw in snapshot.keyframe_poses:
             self._draw_frustum(canvas, T_vw, T_cw, 0.02 * self.radius, KEYFRAME, 1)
         self._draw_path(canvas, T_vw, snapshot.path)
@@ -105,8 +106,9 @@ class SceneRenderer:
         columns, rows = pixels[order].astype(int).T
         bgr = bgr[order]
         half = np.clip(np.rint(size * self.radius / points_view[order, 2]), 0, 3).astype(int)
-        for dy in range(-3, 4):
-            for dx in range(-3, 4):
+        reach = range(-half.max(initial=0), half.max(initial=0) + 1)
+        for dy in reach:
+            for dx in reach:
                 covers = max(abs(dx), abs(dy)) <= half
                 y = np.clip(rows[covers] + dy, 0, self.height - 1)
                 x = np.clip(columns[covers] + dx, 0, self.width - 1)
@@ -212,7 +214,8 @@ class SceneRenderer:
             (f"time/frame  {snapshot.milliseconds:.0f} ms", TEXT),
         ]
         if len(snapshot.display_points):
-            lines.append((f"display cloud  {len(snapshot.display_points)}", (0x90, 0x90, 0x90)))
+            name = "detailed view" if snapshot.is_detailed else "display cloud"
+            lines.append((f"{name}  {len(snapshot.display_points)}", (0x90, 0x90, 0x90)))
         for row, (text, color) in enumerate(lines):
             self._text(canvas, text, (self.width - 215, 34 + 24 * row), color)
         self._text(canvas, note, (18, self.height - 18), (0x90, 0x90, 0x90))
@@ -265,7 +268,7 @@ def export_gif(video: Path, gif: Path, seconds: float = GIF_SECONDS, width: int 
     duration = float(subprocess.run([*probe, video], capture_output=True, check=True).stdout)
     filters = (
         f"setpts=PTS*{min(seconds / duration, 1.0):.5f},fps=8,scale={width}:-1:flags=lanczos,"
-        "split[a][b];[a]palettegen=max_colors=64[p];[b][p]paletteuse=dither=none:diff_mode=rectangle"
+        "split[a][b];[a]palettegen=max_colors=128[p];[b][p]paletteuse=dither=none:diff_mode=rectangle"
     )
     subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", video, "-vf", filters, gif], check=True)
 
