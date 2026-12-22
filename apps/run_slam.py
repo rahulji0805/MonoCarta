@@ -15,6 +15,7 @@ import numpy as np
 
 from monocarta.cloud import CleanupConfig
 from monocarta.config import load_config
+from monocarta.diagnostics import TrackingLog
 from monocarta.display import DisplayCloud
 from monocarta.evaluate import write_tum_trajectory
 from monocarta.export import camera_source, export_results
@@ -104,11 +105,13 @@ def main() -> None:
         viewer = RerunViewer(slam.camera, args.save_rrd)
         cloud = DisplayCloud(slam.camera) if args.display_cloud else None
     times = []
+    log = TrackingLog()
     for frame in make_source(config["source"]):
         if args.max_frames is not None and frame.index >= args.max_frames:
             break
         result = slam.process(frame)
         times.append(result.milliseconds)
+        log.add(result)
         if show:
             if cloud is not None and result.is_keyframe:
                 cloud.add_keyframe(slam.map, slam.reference)
@@ -126,6 +129,8 @@ def main() -> None:
     output = Path(args.output)
     output.mkdir(parents=True, exist_ok=True)
     write_tum_trajectory(output / "trajectory.txt", trajectory)
+    log.finish(slam.has_pose())
+    log.write_csv(output / "frames.csv")
     total = len(times)
     print(f"final status     {slam.status.value if total else Status.LOST.value}")
     print(f"tracked frames   {len(trajectory.timestamps)}/{total}")
@@ -133,7 +138,9 @@ def main() -> None:
     if slam.mapper.ba_times_ms:
         print(f"local BA         {np.mean(slam.mapper.ba_times_ms):.1f} ms per keyframe")
     print(f"loops closed     {len(slam.loop_closer.closed)}")
+    print("\n".join(log.summary()))
     print(f"trajectory       {output / 'trajectory.txt'}")
+    print(f"frame details    {output / 'frames.csv'}")
     detailed = None
     if args.detailed:
         # Imported here because PyTorch is optional.

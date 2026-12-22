@@ -10,8 +10,8 @@ setup, and both runs were byte-identical. So the trajectories must stay **identi
 | Phase | Status |
 |---|---|
 | 1 Export and clean-up | done |
-| 2 Tracking diagnostics and viewer | next |
-| 3 Calibration profiles | open |
+| 2 Tracking diagnostics and viewer | done |
+| 3 Calibration profiles | next |
 | 4 Profiling, background mapping | open |
 | 5 Webcam | open |
 | 6 Mesh, GUI, docs | open |
@@ -28,3 +28,20 @@ setup, and both runs were byte-identical. So the trajectories must stay **identi
   - `dense.py` shares its voxel averaging with `cloud.py`; its output is identical.
   - Without `--export` nothing new is written.
 - Checked: baseline identical; real export of `phone_desk` (300 frames) with no display.
+
+## Phase 2: tracking diagnostics and viewer
+
+- New: `diagnostics.py` (reasons, per-frame rows, lost intervals). The tracker only notes what
+  happened; no decision depends on it. `run_slam.py` always writes `frames.csv` and prints the
+  frames without a pose.
+- Decisions
+  - The tracker tries several ways per frame. The reason reported is that of the attempt that came
+    furthest. With fewer keypoints than the inlier limit the reason is "too few keypoints".
+  - Frames before the first map are "no map yet", not lost. Frames of a map that was thrown away in
+    its first second are "map discarded".
+  - Relocalization starts with the frame after the loss, so the first lost frame has no result.
+- Viewer: Rerun 0.47 supports preset views. They are tabs: Map, Top, Front, Through the camera. The
+  last one hides path and keyframes, because the eye sits on them.
+- Checked: baseline identical; layout and all tabs seen in pictures from Rerun's headless mode.
+  Needs manual check: live use of the window (switching tabs while a run is going).
+- Problem: Rerun warns that recursive clears are deprecated. That code is older; left as it is.

@@ -2,13 +2,14 @@
 
 import logging
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from enum import Enum
 from typing import Any
 
 import numpy as np
 
 from monocarta.camera import Camera
+from monocarta.diagnostics import TrackingReport
 from monocarta.evaluate import Trajectory
 from monocarta.features import FeatureExtractor, OrbExtractor
 from monocarta.geometry import invert_pose
@@ -42,6 +43,7 @@ class FrameResult:
     frame: TrackedFrame
     is_keyframe: bool
     milliseconds: float
+    report: TrackingReport = field(default_factory=TrackingReport)
 
 
 @dataclass(frozen=True)
@@ -99,6 +101,7 @@ class Slam:
         )
         image = frame.image if self.keep_images else None
         is_keyframe = False
+        report = TrackingReport()
         if self.status is Status.INITIALIZING:
             is_keyframe = self._try_initialize(current, image)
         else:
@@ -111,9 +114,11 @@ class Slam:
                 is_keyframe = self._maybe_add_keyframe(current, image)
             else:
                 self._handle_loss(current)
+            report = self.tracker.report
+            report.map_discarded = self.status is Status.INITIALIZING
         self._record(current)
         milliseconds = 1000 * (time.perf_counter() - start)
-        return FrameResult(self.status, current, is_keyframe, milliseconds)
+        return FrameResult(self.status, current, is_keyframe, milliseconds, report)
 
     def trajectory(self) -> Trajectory:
         """All frame poses, using the latest keyframe poses, plus the frames without a pose."""
@@ -129,6 +134,10 @@ class Slam:
             poses.append(relative @ keyframe.T_cw)
         poses_cw = np.array(poses).reshape(-1, 4, 4)
         return Trajectory(np.array(times), poses_cw, np.array(lost))
+
+    def has_pose(self) -> list[bool]:
+        """For every frame so far, whether the trajectory contains it."""
+        return [record.keyframe_id is not None for record in self.records]
 
     def _try_initialize(self, current: TrackedFrame, image: np.ndarray | None) -> bool:
         result = self.initializer.process(current)

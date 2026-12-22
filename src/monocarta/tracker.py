@@ -5,6 +5,7 @@ from dataclasses import dataclass
 import numpy as np
 
 from monocarta.camera import Camera
+from monocarta.diagnostics import LossReason, TrackingReport
 from monocarta.geometry import invert_pose, transform_points
 from monocarta.map import NO_POINT, KeyFrame, SlamMap, TrackedFrame
 from monocarta.matching import Matcher
@@ -37,16 +38,20 @@ class Tracker:
         self.config = config
         self.last_frame: TrackedFrame | None = None
         self.velocity = np.eye(4)  # T_current_last, assumed equal for the next frame
+        self.report = TrackingReport()  # what happened in the last frame; only for display
 
     def track(self, frame: TrackedFrame, slam_map: SlamMap, reference: KeyFrame) -> bool:
         """Set the pose and point IDs of the frame. Returns False if tracking failed."""
+        self.report = TrackingReport()
         last = self.last_frame
         last.point_ids = slam_map.resolve(last.point_ids)
         local_ids = self.local_point_ids(slam_map, last.point_ids)
         predicted = self.velocity @ last.T_cw
 
+        method = "prediction"
         found = self._track_from_prediction(frame, slam_map, local_ids, predicted)
         if not found:
+            method = "keyframe"
             # A sudden motion breaks the prediction, but the view still overlaps the keyframe.
             found = self._track_from_keyframe(frame, slam_map, reference)
         if found:
@@ -54,10 +59,14 @@ class Tracker:
         if found:
             self.velocity = frame.T_cw @ invert_pose(last.T_cw)
             self.last_frame = frame
+            self.report.succeed(method)
+        else:
+            self._explain_failure(frame)
         return found
 
     def relocalize(self, frame: TrackedFrame, slam_map: SlamMap, max_candidates: int = 4) -> bool:
         """Find the pose without any prediction, by recognizing a known keyframe."""
+        self.report = TrackingReport(relocalization_tried=True)
         keyframes = list(slam_map.keyframes.values())
         votes = self.matcher.similarity_votes(
             frame.features, [k.features.descriptors[k.tracked] for k in keyframes]
@@ -68,8 +77,16 @@ class Tracker:
             ) and self._track_local_map(frame, slam_map, self.config.min_inliers_relocalize):
                 self.last_frame = frame
                 self.velocity = np.eye(4)
+                self.report.succeed("relocalization")
+                self.report.relocalized_with = keyframes[index].id
                 return True
+        self._explain_failure(frame)
         return False
+
+    def _explain_failure(self, frame: TrackedFrame) -> None:
+        """With hardly any keypoints, every attempt had to fail: name the cause, not the effect."""
+        if len(frame.features) < self.config.min_inliers or self.report.reason is None:
+            self.report.reason = LossReason.FEW_KEYPOINTS
 
     def local_point_ids(self, slam_map: SlamMap, seen_ids: np.ndarray) -> np.ndarray:
         """Points around the camera: those of overlapping keyframes, and of their neighbours.
@@ -114,6 +131,7 @@ class Tracker:
             frame, slam_map, local_ids, frame.T_cw, self.config.refine_radius_px
         )
         if len(matches) < min_inliers:
+            self.report.fail(LossReason.FEW_NEARBY_POINTS, len(matches))
             return False
         ids, indices = matches.T
         features = frame.features
@@ -124,8 +142,12 @@ class Tracker:
             features.keypoints[indices],
             features.sizes[indices],
         )
-        if np.count_nonzero(inliers) < min_inliers:
+        count, rejected = np.count_nonzero(inliers), indices[~inliers]
+        if count < min_inliers:
+            self.report.fail(LossReason.FEW_NEARBY_POINTS, len(matches), count, rejected)
             return False
+        self.report.matches, self.report.inliers = len(matches), count
+        self.report.rejected = rejected
         frame.T_cw = T_cw
         self._assign(frame, matches[inliers])
         slam_map.visible_count[visible_ids] += 1
@@ -158,6 +180,7 @@ class Tracker:
     def _solve_pnp(self, frame: TrackedFrame, slam_map: SlamMap, matches: np.ndarray) -> bool:
         """Pose from (point ID, feature index) pairs with RANSAC, then refinement."""
         if len(matches) < self.config.min_inliers:
+            self.report.fail(LossReason.FEW_MATCHES, len(matches))
             return False
         ids, indices = matches.T
         solution = solve_pnp(
@@ -169,9 +192,12 @@ class Tracker:
             seed=[self.config.seed, frame.index],
         )
         if solution is None:
+            self.report.fail(LossReason.PNP_FAILED, len(matches))
             return False
         T_cw, inliers = solution
-        if np.count_nonzero(inliers) < 0.6 * self.config.min_inliers:
+        count = np.count_nonzero(inliers)
+        if count < 0.6 * self.config.min_inliers:
+            self.report.fail(LossReason.FEW_INLIERS, len(matches), count, indices[~inliers])
             return False
         frame.T_cw = T_cw
         self._assign(frame, matches[inliers])
