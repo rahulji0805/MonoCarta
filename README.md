@@ -10,8 +10,9 @@ is a video from one ordinary camera; the output is the camera's path and a 3D po
 
 ![Demo: the map of a desk grows while the video plays](docs/images/demo.gif)
 
-*TUM `fr1_desk` with the ORB frontend, played at 2.3x camera speed; processing took 3.0x as long as
-the recording. The denser points are the "display cloud", which is for viewing only.*
+*A phone video of my desk with the ALIKED + LightGlue frontend, played at 2.5x camera speed;
+processing took 2.6x as long as the recording. The path closes a loop where the walk began. The
+denser points are the "display cloud", which is for viewing only.*
 
 ## Results
 
@@ -44,8 +45,8 @@ ATE is the median of 5 runs, over tracked frames only, so read it with the share
 | `fr3_office` | 5.7 | 6.2 | 13.6 |
 
 Measured on a Ryzen 7 7435HS with an RTX 4060 Laptop GPU. All of these are slower than the
-30 frames per second of the camera. For 1500 descriptors the CUDA matcher takes 0.31 ms, against 2.49 ms for
-OpenCV on the CPU and 0.64 ms for OpenCV CUDA, copies included.
+30 frames per second of the camera. For 1500 descriptors the CUDA matcher takes 0.31 ms, against
+2.49 ms for OpenCV on the CPU and 0.64 ms for OpenCV CUDA, copies included.
 
 All tables and plots are in [docs/results.md](docs/results.md). Why the learned frontend fails
 under blur, as far as we know, is in [docs/findings.md](docs/findings.md).
@@ -80,9 +81,9 @@ uv run python apps/run_slam.py --config configs/tum_fr1_desk.yaml --viewer --dis
 Trajectories use the TUM format: `timestamp tx ty tz qx qy qz qw`, camera-to-world. Frames
 without a pose are written as `# LOST <timestamp>`.
 
-To use your own video, calibrate the camera first and put the result in
-[configs/phone_desk.yaml](configs/phone_desk.yaml). The camera values in that file are
-placeholders. Lock focus, exposure and zoom, and turn off video stabilization.
+To use your own video, start from [configs/phone_desk.yaml](configs/phone_desk.yaml) and calibrate
+the camera with the same zoom. Tilt the chessboard well in all directions: a low RMS error alone
+does not prove a good calibration. Lock focus, exposure and zoom, and turn off stabilization.
 
 ## How it works
 

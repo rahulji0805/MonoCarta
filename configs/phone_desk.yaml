@@ -1,18 +1,24 @@
-# My own desk video.
-# 1. Record a chessboard video and run: uv run python apps/calibrate.py board.mp4
-# 2. Replace the camera section below with its output.
-# 3. Put the desk video at the path below.
+# My own desk video: 22 s, one walk around the desk, ending where it began.
+# For another video: record a chessboard, tilted well in all directions, with the same zoom,
+# run `uv run python apps/calibrate.py board.mp4`, and replace the camera section.
+# Needs: uv sync --extra learned
 source:
   type: video
   path: data/phone/desk.mp4
   width: 960
 
-# PLACEHOLDER: typical values of a phone main camera, NOT calibrated.
+# Estimated from the desk video itself, by bundle adjustment over poses, points, focal length,
+# k1 and k2, with the principal point held at the image centre. The chessboard video could not be
+# used: the board was hardly tilted, and subsets of its views gave fx from 664 to 1018.
 camera:
-  fx: 750.0
-  fy: 750.0
-  cx: 480.0
-  cy: 270.0
+  fx: 928.8
+  fy: 928.8
+  cx: 479.5
+  cy: 269.5
   width: 960
   height: 540
-  dist_coeffs: []
+  dist_coeffs: [0.0661, -0.1541, 0.0, 0.0, 0.0]  # k1 k2 p1 p2 k3
+
+# ORB loses the camera where the plain back of the monitor fills the image.
+frontend:
+  type: aliked_lightglue

@@ -69,6 +69,27 @@ It helps at 16 px but not at 24 px, so it explains only part of the failure. The
 changed: choosing it from these sequences would tune the system to its own benchmark. The study
 therefore compares the two frontends *in this pipeline*, and not the features in general.
 
+## Phone videos: learned features survive the plain monitor back
+
+Two 22 s walks around my desk, both ending where they began. There is no ground truth, so only
+tracking and loop closure can be judged. Two seeds each, with a focal length of 900 px:
+
+| Video | ORB: frames tracked | loop closed | ALIKED + LightGlue: frames tracked | loop closed |
+|---|---|---|---|---|
+| first take | 97% to 98% | no | 98% | yes |
+| second take (the demo) | 78% to 79% | no | 98% | yes |
+
+ORB loses the second take where the plain back of the monitor fills the image. With a focal
+length of 850 px it did track that video and close the loop, so this result also depends on the
+calibration.
+
+**The calibration is estimated, not measured.** The chessboard was hardly tilted, so its focal
+length is not reliable: random halves of the views gave 664 to 1018 px, although the RMS error
+was only 0.47 px. The focal length was instead estimated from the desk video by bundle
+adjustment, which gave 929 px from two different starting values. The same method gives 706 px
+for the first take. The zoom or the stabilization crop probably differed between the takes, but
+this was not confirmed.
+
 ## Speed
 
 - With a GPU, ALIKED + LightGlue is faster than ORB on every sequence, by up to 2.4 times on
