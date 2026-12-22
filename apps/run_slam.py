@@ -3,6 +3,7 @@
 import argparse
 import logging
 import os
+import time
 from pathlib import Path
 
 # Our matrices are small. With one thread per core, BLAS spends its time synchronizing.
@@ -30,6 +31,11 @@ def main() -> None:
     parser.add_argument("--viewer", action="store_true", help="open the live Rerun viewer")
     parser.add_argument("--save-rrd", metavar="FILE", help="write a Rerun recording instead")
     parser.add_argument("--display-cloud", action="store_true", help="add denser points (viewer)")
+    parser.add_argument(
+        "--detailed",
+        action="store_true",
+        help="after the last frame, show a detailed cloud (viewer; needs PyTorch, best on a GPU)",
+    )
     args = parser.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(message)s")
 
@@ -38,7 +44,7 @@ def main() -> None:
         config["frontend"] = {"type": args.frontend}
     show = args.viewer or args.save_rrd is not None
     cloud = None
-    slam = build_slam(config, keep_images=show and args.display_cloud)
+    slam = build_slam(config, keep_images=show and (args.display_cloud or args.detailed))
     if show:
         # Imported here so that Rerun is needed only when it is used.
         from monocarta.viewer import RerunViewer
@@ -76,6 +82,15 @@ def main() -> None:
         print(f"local BA         {np.mean(slam.mapper.ba_times_ms):.1f} ms per keyframe")
     print(f"loops closed     {len(slam.loop_closer.closed)}")
     print(f"trajectory       {output / 'trajectory.txt'}")
+    if show and args.detailed:
+        # Imported here because PyTorch is optional.
+        from monocarta.dense import dense_cloud
+
+        print("detailed view    building")
+        start = time.perf_counter()
+        points, colors = dense_cloud(slam.camera, slam.map)
+        viewer.show_detailed(points, colors, radius=0.002)
+        print(f"detailed view    {len(points)} points in {time.perf_counter() - start:.0f} s")
 
 
 if __name__ == "__main__":

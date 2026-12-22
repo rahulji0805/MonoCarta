@@ -116,6 +116,12 @@ class RerunViewer:
         rays = np.stack([np.broadcast_to(T_wc[:3, 3], targets.shape), targets], axis=1)
         rr.log("map/world/rays", rr.LineStrips3D(rays, colors=[*CURRENT, 25], radii=0.0005))
 
+    def show_detailed(self, points: np.ndarray, colors: np.ndarray, radius: float) -> None:
+        """Replace the sparse points by the detailed cloud. Call once, after the last frame."""
+        for name in ("points", "display_cloud", "rays"):
+            rr.log(f"map/world/{name}", rr.Clear(recursive=True))
+        rr.log("map/world/detailed", rr.Points3D(points, colors=colors, radii=radius))
+
     def _lay_flat(self, slam_map: SlamMap) -> None:
         """Turn the map so that its floor is level. Orbiting needs to know where up is."""
         centers = [invert_pose(k.T_cw)[:3, 3] for k in slam_map.keyframes.values()]

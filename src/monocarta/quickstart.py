@@ -88,6 +88,11 @@ def describe_progress(line: str) -> str | None:
         return (
             f"Finished. The camera was tracked in {100 * tracked / max(total, 1):.0f}% of frames."
         )
+    if line.startswith("detailed view    building"):
+        return "Building the detailed view; the 3D window changes when it is ready..."
+    match = re.match(r"detailed view +(\d+) points", line)
+    if match:
+        return f"Finished. The detailed view has {int(match.group(1)):,} points."
     return None
 
 

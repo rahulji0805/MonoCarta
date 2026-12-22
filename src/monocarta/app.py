@@ -127,7 +127,8 @@ class StartScreen:
         last_line = ""
         try:
             config = load_config(source) if source.suffix == ".yaml" else config_for_video(source)
-            config = choose_frontend(config, can_use_learned_features())
+            has_gpu = can_use_learned_features()
+            config = choose_frontend(config, has_gpu)
             OUTPUT.mkdir(parents=True, exist_ok=True)
             config_file = OUTPUT / "config.yaml"
             config_file.write_text(yaml.safe_dump(config, sort_keys=False), encoding="utf-8")
@@ -136,7 +137,8 @@ class StartScreen:
                 return
             self.process = subprocess.Popen(
                 [sys.executable, "-u", "apps/run_slam.py", "--viewer", "--display-cloud"]
-                + ["--config", str(config_file), "--output", str(OUTPUT)],
+                + ["--config", str(config_file), "--output", str(OUTPUT)]
+                + (["--detailed"] if has_gpu else []),
                 cwd=REPO,
                 env=_environment(),
                 stdout=subprocess.PIPE,

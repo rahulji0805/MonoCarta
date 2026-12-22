@@ -51,4 +51,5 @@ def test_progress_is_readable():
     line = "frame   100  TRACKING        12 keyframes    1738 points    42.0 ms"
     assert describe_progress(line) == "Frame 100: tracking, 1738 map points"
     assert "97%" in describe_progress("tracked frames   646/663")
+    assert "427,525 points" in describe_progress("detailed view    427525 points in 20 s")
     assert describe_progress("local BA         96.5 ms per keyframe") is None

@@ -70,7 +70,8 @@ uv run monocarta
 ```
 
 Choose an example or your own video and press Start; the 3D map opens and grows while the video
-is processed. A video without a calibration gets a guessed camera, so its map may be bent. An
+is processed. With an NVIDIA GPU a detailed colored cloud replaces the points at the end, which takes
+about 20 seconds more. A video without a calibration gets a guessed camera, so its map may be bent. An
 example appears once its data is downloaded, for instance with `scripts/download_tum.sh fr1_desk`.
 
 The same from the command line, with a config file:
@@ -83,6 +84,7 @@ uv run python apps/run_slam.py --config configs/tum_fr1_desk.yaml --viewer --dis
 | Task | Command (after `uv run python`) |
 |---|---|
 | Use learned features | `apps/run_slam.py --config configs/tum_fr1_desk.yaml --frontend aliked_lightglue` |
+| Show a detailed cloud at the end | `apps/run_slam.py --config configs/phone_desk.yaml --viewer --detailed` |
 | Evaluate a trajectory | `apps/eval_traj.py GROUNDTRUTH.txt ESTIMATE.txt` |
 | Record an MP4 and a GIF | `apps/record_demo.py --config configs/tum_fr1_desk.yaml` |
 | Calibrate a phone from a chessboard video | `apps/calibrate.py board.mp4` |
@@ -130,13 +132,14 @@ Everything runs in one thread, one frame at a time.
 - It needs sideways motion to start, and it can lose tracking on plain surfaces or fast turns.
 - Frames that become keyframes take much longer than the others, because mapping blocks
   tracking.
-- The map is a sparse point cloud. The denser "display cloud" is for viewing only: it never
-  feeds tracking and is not part of any benchmark.
+- The map is a sparse point cloud. The denser "display cloud" and the detailed view (plane-sweep
+  stereo on the finished map) are for viewing only: they never feed tracking and are not part of
+  any benchmark. Plain surfaces such as walls stay empty in them.
 - The camera must be calibrated, and moving objects are not modelled.
 - Low light and motion blur in the study are simulated on TUM sequences, so they only
   approximate real recordings.
 
-Future work: IMU or stereo input, dense reconstruction, and mapping in a separate process.
+Future work: IMU or stereo input, surface reconstruction, and mapping in a separate process.
 
 ## Related work
 
