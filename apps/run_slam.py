@@ -1,6 +1,7 @@
 """Run Monocarta on a video, an image folder or a dataset, as described by a config file."""
 
 import argparse
+import json
 import logging
 import os
 import time
@@ -20,6 +21,7 @@ from monocarta.display import DisplayCloud
 from monocarta.evaluate import write_tum_trajectory
 from monocarta.export import camera_source, export_results
 from monocarta.profiles import list_profiles, load_profile, use_profile
+from monocarta.profiling import attach_timer
 from monocarta.quickstart import GUESSED_CAMERA, config_for_video
 from monocarta.sources import make_source
 from monocarta.system import Status, build_slam
@@ -50,6 +52,9 @@ def parse_arguments() -> argparse.Namespace:
     )
     parser.add_argument(
         "--export", action="store_true", help="save the clouds as PLY, and metadata.json"
+    )
+    parser.add_argument(
+        "--profile", action="store_true", help="measure the time of every stage (profile.json)"
     )
     clean = parser.add_argument_group(
         "clean-up of the exported clouds",
@@ -133,6 +138,7 @@ def main() -> None:
 
         viewer = RerunViewer(slam.camera, args.save_rrd)
         cloud = DisplayCloud(slam.camera) if args.display_cloud else None
+    timer = attach_timer(slam) if args.profile else None
     times = []
     log = TrackingLog()
     for frame in make_source(config["source"]):
@@ -170,6 +176,9 @@ def main() -> None:
     print("\n".join(log.summary()))
     print(f"trajectory       {output / 'trajectory.txt'}")
     print(f"frame details    {output / 'frames.csv'}")
+    if timer is not None:
+        (output / "profile.json").write_text(json.dumps(timer.report(), indent=1) + "\n")
+        print(timer.table())
     detailed = None
     if args.detailed:
         # Imported here because PyTorch is optional.
