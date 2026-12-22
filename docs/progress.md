@@ -14,7 +14,7 @@ setup, and both runs were byte-identical. So the trajectories must stay **identi
 | 3 Calibration profiles | done |
 | 4 Profiling, background mapping | profiling done; background mapping left out |
 | 5 Webcam | done; a real camera needs a manual check |
-| 6 Mesh, GUI, docs | next |
+| 6 Mesh, GUI, docs | done; the live window needs a manual check |
 
 ## Phase 1: export and clean-up
 
@@ -82,3 +82,29 @@ setup, and both runs were byte-identical. So the trajectories must stay **identi
     second one stops at once.
 - Checked: baseline identical; tests with a fake capture device, including Ctrl+C with export and an
   unplugged camera. No real camera was opened. Needs manual check: a real webcam.
+
+## Phase 6: mesh, start screen, README
+
+- New: `mesh.py`, `--mesh`, extra `mesh` (scikit-image).
+- Mesh options, sizes of the Linux wheels on PyPI in December 2026:
+
+  | Package | Download | License | Remarks |
+  |---|---|---|---|
+  | Open3D 0.20 | 401 MB, plus Dash, Flask and more | MIT | Poisson and more, ready to use |
+  | PyMeshLab 2025.7 | 107 MB | GPL-3 | license does not fit Apache-2.0 well |
+  | PyVista with VTK 9.7 | 142 MB | MIT, BSD | |
+  | scikit-image 0.26 | 14 MB, plus 3 small packages | BSD | only marching cubes |
+
+  Chosen: scikit-image. The distance field before it is about 100 lines with SciPy. A side effect is
+  that nothing is invented: unlike Poisson, holes stay open.
+- Decisions
+  - Trimmed are nodes with fewer than 6 points nearby, vertices far from any point, and small loose
+    pieces. If clean-up is on, the mesh is made from the cleaned cloud.
+  - Every run of the start screen has its own folder, `runs/app/<video>-<time>`, with `log.txt`.
+  - Stop now sends "stop" to the program, which saves its results; before, it was killed.
+  - Export is on by default in the start screen, clean-up and mesh are off.
+- Problems found and fixed: the triangles faced the wrong way, and the mask of marching cubes was
+  off by one, which left holes. Tests on a sphere cover both.
+- Checked: baseline identical; mesh of `phone_desk` (400 frames) seen in a picture; the live camera
+  path with a recorded video at camera speed; the start screen seen in pictures; Stop on the real
+  program. Needs manual check: a full run started from the window, and opening the folder.
