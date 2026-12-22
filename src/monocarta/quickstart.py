@@ -1,6 +1,8 @@
 """Chooses sensible settings, so that the start screen needs only a video."""
 
 import re
+from dataclasses import dataclass
+from datetime import datetime
 from importlib.util import find_spec
 from pathlib import Path
 from typing import Any
@@ -27,6 +29,59 @@ GUESSED_CAMERA = (
     "The camera is guessed, not calibrated: the map may be bent, and tracking may fail. "
     "Choose a camera profile for a better map."
 )
+
+
+@dataclass(frozen=True)
+class RunOptions:
+    """What the start screen can switch on."""
+
+    detailed: bool = False
+    export: bool = False
+    clean_outliers: bool = False
+    clean_radius: bool = False
+    voxel: bool = False
+    mesh: bool = False
+
+    def arguments(self) -> list[str]:
+        """Options for apps/run_slam.py. Those that would have no effect are left out."""
+        flags = ["--viewer", "--display-cloud", "--stop-on-stdin"]
+        if self.detailed:
+            flags.append("--detailed")
+        if self.export:
+            flags.append("--export")
+            flags += ["--clean-outliers"] if self.clean_outliers else []
+            flags += ["--clean-radius"] if self.clean_radius else []
+            flags += ["--voxel"] if self.voxel else []
+            flags += ["--mesh"] if self.mesh and self.detailed else []
+        return flags
+
+
+def results_folder(source: Path, base: Path, now: datetime | None = None) -> Path:
+    """A new folder for every run, so that results of different videos never mix."""
+    name = re.sub(r"[^\w-]+", "_", source.stem).strip("_") or "run"
+    stem = f"{name}-{(now or datetime.now()):%Y%m%d-%H%M%S}"
+    folder, number = base / stem, 2
+    while folder.exists():
+        folder, number = base / f"{stem}-{number}", number + 1
+    return folder
+
+
+def explain_failure(output: list[str]) -> str:
+    """The most useful line that a failed run has printed."""
+    lines = [line.strip() for line in output if line.strip()]
+    for line in reversed(lines):
+        match = re.match(r"(?:\S+: )?error: (.+)", line)
+        if match:
+            return match.group(1)
+    if not lines:
+        return "the program ended without a message"
+    # The last line of a traceback starts with the type of the error, which helps nobody here.
+    return re.sub(r"^[\w.]*(?:Error|Exception): ", "", lines[-1])
+
+
+def can_make_mesh() -> bool:
+    """True if the optional package for the surface is installed."""
+    return find_spec("skimage") is not None
 
 
 def available_examples(repo: Path = REPO) -> dict[str, Path]:
@@ -117,6 +172,8 @@ def describe_progress(line: str) -> str | None:
         return (
             f"Finished. The camera was tracked in {100 * tracked / max(total, 1):.0f}% of frames."
         )
+    if line.startswith("mesh             building"):
+        return "Building the mesh..."
     if line.startswith("detailed view    building"):
         return "Building the detailed view; the 3D window changes when it is ready..."
     match = re.match(r"detailed view +(\d+) points", line)
