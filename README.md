@@ -1,12 +1,16 @@
-# Monocarta
+<h1 align="center">Monocarta</h1>
 
-**One camera in, a 3D map out.**
+<p align="center"><b>One camera in, a 3D map out.</b></p>
 
-![A phone video of a desk becomes a 3D map](docs/images/demo.gif)
+<p align="center">
+  <img src="docs/images/demo.gif" alt="A phone video of a desk becomes a 3D map" width="800">
+</p>
 
-*A phone video of my desk with the ALIKED + LightGlue frontend. The GIF plays at 2.4x camera speed;
+<p align="center"><i>
+A phone video of my desk with the ALIKED + LightGlue frontend. The GIF plays at 2.4x camera speed;
 processing took 2.3x as long as the recording. The last part shows the detailed view, which is
-computed after the last frame. Nothing in the map is edited by hand.*
+computed after the last frame. Nothing in the map is edited by hand.
+</i></p>
 
 Monocarta takes a video from one ordinary camera, such as a phone, and works out two things at the
 same time: **where the camera was** in every frame, and **what the place looks like in 3D**. This is
@@ -167,9 +171,9 @@ under blur, as far as we know, is in [docs/findings.md](docs/findings.md).
 | macOS 15+, Apple Silicon | yes | yes | runs on the CPU only, slowly |
 | macOS 15+, Intel | yes | no | no |
 
-Monocarta was developed and tested on Linux. The Windows and macOS steps follow from the packages
-that exist for these systems, but **have not been tried on real machines yet**. The GPU features need
-about 6 GB of disk space and a recent NVIDIA driver.
+Monocarta was developed on Linux. The automatic tests also pass on Windows and macOS, but they do not
+cover the 3D window, the GPU features or the CUDA matcher, which **have been tried only on Linux so
+far**. The GPU features need about 6 GB of disk space and a recent NVIDIA driver.
 
 [uv](https://docs.astral.sh/uv/) installs the right Python version and all packages into the project
 folder. Nothing else on the computer changes.
@@ -186,8 +190,8 @@ powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 | ie
 Close PowerShell and open it again, so that it finds the new programs. Then:
 
 ```powershell
-git clone REPOSITORY_URL monocarta
-cd monocarta
+git clone https://github.com/rahulji0805/MonoCarta.git
+cd MonoCarta
 uv sync --extra viewer        # without an NVIDIA GPU
 uv sync --all-extras          # with an NVIDIA GPU
 uv run monocarta
@@ -208,8 +212,8 @@ curl -LsSf https://astral.sh/uv/install.sh | sh
 Open a new Terminal window. Then, on Apple Silicon:
 
 ```bash
-git clone REPOSITORY_URL monocarta
-cd monocarta
+git clone https://github.com/rahulji0805/MonoCarta.git
+cd MonoCarta
 uv sync --extra viewer
 uv run monocarta
 ```
@@ -223,8 +227,8 @@ Install Git with your package manager, then:
 
 ```bash
 curl -LsSf https://astral.sh/uv/install.sh | sh
-git clone REPOSITORY_URL monocarta
-cd monocarta
+git clone https://github.com/rahulji0805/MonoCarta.git
+cd MonoCarta
 uv sync --extra viewer        # without an NVIDIA GPU
 uv sync --all-extras          # with an NVIDIA GPU
 uv run monocarta
@@ -290,7 +294,7 @@ without a pose are written as `# LOST <timestamp>`.
 ## Repository structure
 
 ```text
-monocarta/
+MonoCarta/
 ├── src/monocarta/          the library
 │   ├── system.py           connects all parts; the best place to start reading
 │   ├── sources.py          reads videos, image folders and TUM sequences
