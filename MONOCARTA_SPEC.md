@@ -6,7 +6,7 @@ Monocular visual SLAM in Python, with one C++/CUDA extension for the slowest ste
 
 **Research question:** under low light and motion blur, how much accuracy do learned features (ALIKED + LightGlue) gain over ORB, and what do they cost in speed?
 
-## 0. The target demo
+## 1. The target demo
 
 Everything serves one result: **a real phone video of a desk plays in the corner while a 3D map of that desk appears live beside it.**
 
@@ -19,20 +19,6 @@ The demo is done when:
 4. It is recorded as a 30 to 60 second MP4 and a README GIF, with playback speed stated on screen if not real time
 
 Real maps are noisier than the reference, with gaps on plain or shiny surfaces. Do not hide that with hand editing.
-
-## 1. How to work with me (read first)
-
-I am preparing for OpenCV GSoC 2027 ("Modular SLAM Integration") and must explain every line in a live interview. So:
-
-1. Build **one milestone at a time**. Stop at the end of each and wait for my go-ahead.
-2. Before coding a milestone, give a short plan: files, main functions, the maths involved.
-3. After coding, run the tests and show the real output. Never report a number you did not measure.
-4. Then ask me 5 viva questions about the code, one at a time. Correct my answers.
-5. Leave the functions marked **[ME]** as stubs with a failing test. I write them; you review. Give hints, not solutions, unless I say "show solution".
-6. Small readable functions; comments explain *why*. No dead code or speculative features.
-7. If an acceptance target is missed, report it and diagnose. Do not loosen the target or tune to a single sequence.
-8. Do not copy code from ORB-SLAM2/3 or other GPL projects. Ideas and papers are fine; cite them in the README.
-9. Commit in small steps with clear messages. Ask before pushing.
 
 ## 2. Environment
 
