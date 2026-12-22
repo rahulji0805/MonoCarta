@@ -15,28 +15,36 @@ the recording. The denser points are the "display cloud", which is for viewing o
 
 ## Results
 
-**Short answer: in this pipeline, learned features gave no clear gain.** In low light neither
-frontend is clearly better. Under strong motion blur ORB keeps tracking longer.
+**Short answer: it depends on the condition.** On the three long sequences, with the original
+images, ALIKED + LightGlue is more accurate than ORB and also faster, but it needs a GPU. In
+simulated low light neither is clearly better. Under strong motion blur the learned frontend
+loses tracking first.
 
 ATE is the median of 5 runs, over tracked frames only, so read it with the share of tracked frames:
 
-| Sequence and condition | ORB: ATE | tracked | ALIKED + LightGlue: ATE | tracked |
+| Original sequences | ORB: ATE | tracked | ALIKED + LightGlue: ATE | tracked |
 |---|---|---|---|---|
-| `fr1_xyz`, original | 1.0 cm | 98% | 1.0 cm | 99% |
-| `fr1_desk`, original | 2.1 cm | 98% | 3.2 cm | 98% |
-| `fr1_desk`, 2.5% of the light | 2.9 cm | 65% | 2.9 cm | 98% |
+| `fr1_xyz` | 1.0 cm | 98% | 1.0 cm | 99% |
+| `fr1_desk` | 2.1 cm | 98% | 3.2 cm | 98% |
+| `fr2_xyz` | 0.4 cm | 99% | 0.3 cm | 99% |
+| `fr2_desk` | 3.7 cm | 99% | 1.2 cm | 99% |
+| `fr3_office` | 2.4 cm (one run: 80.5) | 99% | 1.8 cm | 99% |
+
+| Simulated conditions | ORB: ATE | tracked | ALIKED + LightGlue: ATE | tracked |
+|---|---|---|---|---|
 | `fr1_desk`, 6% of the light | 2.0 cm | 98% | 2.0 cm | 76% |
+| `fr1_desk`, 2.5% of the light | 2.9 cm | 65% | 2.9 cm | 98% |
 | `fr1_xyz`, 16 px blur | 3.1 cm | 73% | 1.0 cm | 29% |
 | `fr1_xyz`, 24 px blur | 7.4 cm | 59% | - | 0% |
 
-| Speed on `fr1_desk` | ms per frame | frames per s |
-|---|---|---|
-| ORB | 111 | 9.0 |
-| ORB + CUDA matcher | 92 | 10.8 |
-| ALIKED + LightGlue (GPU) | 91 | 11.0 |
+| Frames per second | ORB | ORB + CUDA matcher | ALIKED + LightGlue (GPU) |
+|---|---|---|---|
+| `fr1_desk` | 9.0 | 10.8 | 11.0 |
+| `fr2_desk` | 6.3 | 6.6 | 14.7 |
+| `fr3_office` | 5.7 | 6.2 | 13.6 |
 
-Measured on a Ryzen 7 7435HS with an RTX 4060 Laptop GPU. This is slower than the 30 frames per
-second of the camera. For 1500 descriptors the CUDA matcher takes 0.31 ms, against 2.49 ms for
+Measured on a Ryzen 7 7435HS with an RTX 4060 Laptop GPU. All of these are slower than the
+30 frames per second of the camera. For 1500 descriptors the CUDA matcher takes 0.31 ms, against 2.49 ms for
 OpenCV on the CPU and 0.64 ms for OpenCV CUDA, copies included.
 
 All tables and plots are in [docs/results.md](docs/results.md). Why the learned frontend fails

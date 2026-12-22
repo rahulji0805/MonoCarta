@@ -10,6 +10,9 @@ Machine: AMD Ryzen 7 7435HS, NVIDIA GeForce RTX 4060 Laptop GPU. ATE is the RMSE
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | fr1_desk | 25.0 (22.6 to 55.5) | 37% (30% to 70%) | 2.1 (1.7 to 3.6) | 98% (76% to 98%) | 2.1 (1.7 to 3.6) | 98% (76% to 98%) | 0 |
 | fr1_xyz | 6.4 (4.7 to 7.2) | 98% (98% to 99%) | 1.0 (1.0 to 1.1) | 98% (98% to 99%) | 1.0 (1.0 to 1.1) | 98% (98% to 99%) | 0 |
+| fr2_desk | 94.5 (21.7 to 164.9) | 66% (23% to 99%) | 3.7 (2.7 to 4.0) | 99% | 3.7 (2.7 to 4.0) | 99% | 0 |
+| fr2_xyz | 6.9 (5.5 to 34.1) | 99% | 0.4 (0.4 to 0.5) | 99% | 0.4 (0.4 to 0.5) | 99% | 0 |
+| fr3_office | 183.6 (55.2 to 184.5) | 99% (52% to 99%) | 15.6 (11.8 to 161.5) | 99% | 2.4 (2.0 to 80.5) | 99% (86% to 99%) | 1 |
 
 ## Frontends on the original sequences
 
@@ -19,6 +22,12 @@ Machine: AMD Ryzen 7 7435HS, NVIDIA GeForce RTX 4060 Laptop GPU. ATE is the RMSE
 | fr1_desk | ALIKED + LightGlue | 3.2 (1.9 to 3.6) | 2.4 (2.2 to 2.8) | 1.44 (1.43 to 1.54) | 98% (76% to 98%) |
 | fr1_xyz | ORB | 1.0 (1.0 to 1.1) | 1.7 (1.6 to 1.8) | 1.09 (1.06 to 1.14) | 98% (98% to 99%) |
 | fr1_xyz | ALIKED + LightGlue | 1.0 (1.0 to 1.1) | 1.7 (1.7 to 1.8) | 1.08 (1.03 to 1.13) | 99% |
+| fr2_desk | ORB | 3.7 (2.7 to 4.0) | 1.0 (0.9 to 1.1) | 0.49 (0.48 to 0.50) | 99% |
+| fr2_desk | ALIKED + LightGlue | 1.2 (1.1 to 1.3) | 0.7 | 0.44 (0.44 to 0.45) | 99% |
+| fr2_xyz | ORB | 0.4 (0.4 to 0.5) | 0.4 | 0.32 | 99% |
+| fr2_xyz | ALIKED + LightGlue | 0.3 (0.2 to 0.3) | 0.3 | 0.30 | 99% (99% to 100%) |
+| fr3_office | ORB | 2.4 (2.0 to 80.5) | 1.1 (1.0 to 26.0) | 0.50 (0.49 to 4.95) | 99% (86% to 99%) |
+| fr3_office | ALIKED + LightGlue | 1.8 (1.7 to 1.9) | 1.1 (1.1 to 1.2) | 0.52 (0.51 to 0.53) | 99% |
 
 ## Speed
 
@@ -32,6 +41,15 @@ One run at a time. Mapping runs in the same thread as tracking, so frames that b
 | fr1_xyz | ORB | 81.4 | 38.3 | 40.6 | 82.2 | 12.3 |
 | fr1_xyz | ORB + CUDA matcher | 74.5 | 38.1 | 41.0 | 83.0 | 13.4 |
 | fr1_xyz | ALIKED + LightGlue | 52.3 | 32.3 | 31.0 | 95.2 | 19.1 |
+| fr2_desk | ORB | 158.2 | 43.4 | 45.1 | 91.3 | 6.3 |
+| fr2_desk | ORB + CUDA matcher | 152.5 | 43.5 | 45.3 | 93.1 | 6.6 |
+| fr2_desk | ALIKED + LightGlue | 67.9 | 36.9 | 36.9 | 109.6 | 14.7 |
+| fr2_xyz | ORB | 51.2 | 38.1 | 38.2 | 77.5 | 19.5 |
+| fr2_xyz | ORB + CUDA matcher | 48.6 | 37.8 | 38.0 | 76.9 | 20.6 |
+| fr2_xyz | ALIKED + LightGlue | 44.0 | 32.5 | 32.1 | 111.6 | 22.7 |
+| fr3_office | ORB | 174.5 | 42.1 | 45.2 | 104.2 | 5.7 |
+| fr3_office | ORB + CUDA matcher | 161.0 | 40.4 | 44.1 | 101.8 | 6.2 |
+| fr3_office | ALIKED + LightGlue | 73.5 | 35.3 | 35.2 | 105.6 | 13.6 |
 
 ## Robustness
 

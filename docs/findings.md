@@ -1,7 +1,27 @@
 # Findings
 
-What the numbers in [results.md](results.md) say, written by hand. The robustness study covers
+What the numbers in [results.md](results.md) say, written by hand. Clean runs cover five TUM
+sequences. The robustness study covers only
 `fr1_xyz` and `fr1_desk`, with 5 seeds per condition, and its low light and blur are simulated.
+
+## Original sequences: the learned frontend wins on the long ones
+
+- On `fr2_desk` ALIKED + LightGlue has a third of the ORB error (1.2 against 3.7 cm), and the
+  ranges of the 5 runs do not overlap. It is also ahead on `fr3_office` (1.8 against 2.4 cm) and
+  `fr2_xyz` (0.3 against 0.4 cm).
+- On `fr2_desk` it closed a loop in all 5 runs, and ORB in none. That may explain part of the gap;
+  it was not tested separately.
+- On the short sequences there is no gain: equal on `fr1_xyz`, and on `fr1_desk` the median is
+  worse (3.2 against 2.1 cm) with overlapping ranges.
+- ORB is less reliable on `fr3_office`: one run of 5 ended with an ATE of 80.5 cm. The same seed
+  is also bad without loop closure (161.5 cm), so the loop did not cause it.
+
+## Bundle adjustment and loop closure
+
+- Bundle adjustment lowers the median ATE on all five sequences, for example from 94.5 to 3.7 cm
+  on `fr2_desk`.
+- Loop closure lowers the ORB median on `fr3_office` from 15.6 to 2.4 cm. With ORB no loop was
+  closed on the other four sequences, so there it changes nothing.
 
 ## Low light: no clear winner
 
@@ -51,14 +71,19 @@ therefore compares the two frontends *in this pipeline*, and not the features in
 
 ## Speed
 
-- ALIKED + LightGlue is not slower than ORB on this machine, but it needs the GPU.
+- With a GPU, ALIKED + LightGlue is faster than ORB on every sequence, by up to 2.4 times on
+  `fr3_office`. Extraction is not the main reason: it creates less than half as many keyframes on
+  the long sequences (180 against 406 on `fr3_office`), and keyframes are the slow frames.
 - Neither frontend reaches the 30 frames per second of the camera.
 - The CUDA matcher is 7.9 times as fast as OpenCV on the CPU and 2.0 times as fast as OpenCV CUDA
-  for 1500 descriptors, copies included. End to end that is only 1.1 to 1.2 times (one
-  timing run each), because most of the time per frame is spent elsewhere.
+  for 1500 descriptors, copies included. End to end that is only 1.04 to 1.20 times (one timing
+  run each), because most of the time per frame is spent elsewhere.
 
-## A crash found by the benchmark
+## Bugs found by the benchmark
 
 With 16 px blur one run stopped with a singular matrix: a wrong loop candidate made pose
 refinement diverge until every point was behind the camera. Refinement now stops in that case
 and the candidate is rejected (`test_refine_pose_rejects_a_pose_that_faces_away`).
+
+The ground truth files of `fr2_desk` and `fr2_xyz` repeat a few timestamps. The reader rejected
+them; it now keeps the first line of each repeated pair.
