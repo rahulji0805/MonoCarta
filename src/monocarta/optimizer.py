@@ -7,7 +7,6 @@ from dataclasses import dataclass
 
 import cv2
 import numpy as np
-import scipy.optimize
 import scipy.sparse
 
 from monocarta.camera import Camera
@@ -272,54 +271,6 @@ class _NormalEquations:
         back_substituted = -self.point_gradient.ravel() - self.cross.T @ camera_steps
         point_steps = np.einsum("nij,nj->ni", point_inverse, back_substituted.reshape(-1, 3))
         return camera_steps.reshape(-1, 6), point_steps
-
-
-def bundle_adjust_scipy(
-    camera: Camera, problem: BundleProblem, max_iterations: int = 10
-) -> BundleResult:
-    """Same problem solved by scipy.optimize.least_squares: slower, used to verify ours."""
-    free_cameras = np.flatnonzero(~problem.is_fixed)
-    column_of_camera = np.full(len(problem.poses_cw), -1)
-    column_of_camera[free_cameras] = np.arange(len(free_cameras))
-    columns = column_of_camera[problem.camera_index]
-    free = columns >= 0
-    num_pose_values = 6 * len(free_cameras)
-    count = len(problem.pixels)
-
-    def unpack(x: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
-        poses = problem.poses_cw.copy()
-        poses[free_cameras] = update_pose(poses[free_cameras], x[:num_pose_values].reshape(-1, 6))
-        return poses, problem.points_w + x[num_pose_values:].reshape(-1, 3)
-
-    def residuals(x: np.ndarray) -> np.ndarray:
-        errors = problem.errors(camera, *unpack(x))
-        # The Huber loss applies to the 2D error length, not to u and v separately.
-        return (errors * np.sqrt(_huber_ratio(np.sum(errors**2, axis=1)))[:, None]).ravel()
-
-    observation = np.arange(count)
-    rows_pose = np.repeat(2 * observation[free], 12) + np.tile(np.repeat([0, 1], 6), free.sum())
-    cols_pose = np.repeat(6 * columns[free], 12) + np.tile(np.arange(6), 2 * free.sum())
-    rows_point = np.repeat(2 * observation, 6) + np.tile(np.repeat([0, 1], 3), count)
-    cols_point = (
-        num_pose_values + np.repeat(3 * problem.point_index, 6) + np.tile(np.arange(3), 2 * count)
-    )
-    rows, cols = np.r_[rows_pose, rows_point], np.r_[cols_pose, cols_point]
-    num_values = num_pose_values + 3 * len(problem.points_w)
-    pattern = scipy.sparse.csr_array(
-        (np.ones(len(rows)), (rows, cols)), shape=(2 * count, num_values)
-    )
-    start = np.zeros(num_values)
-    solution = scipy.optimize.least_squares(
-        residuals, start, jac_sparsity=pattern, method="trf", x_scale="jac", max_nfev=max_iterations
-    )
-    poses, points = unpack(solution.x)
-    return BundleResult(
-        poses,
-        points,
-        _huber_cost(problem.errors(camera, problem.poses_cw, problem.points_w)),
-        _huber_cost(problem.errors(camera, poses, points)),
-        solution.nfev,
-    )
 
 
 def _huber_weights(squared: np.ndarray) -> np.ndarray:

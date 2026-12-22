@@ -15,7 +15,6 @@ class CalibrationResult:
 
     camera: Camera
     rms_error: float  # pixels
-    views_used: int
 
 
 def find_board(image: np.ndarray, inner_corners: tuple[int, int]) -> np.ndarray | None:
@@ -63,4 +62,4 @@ def calibrate(
         height=height,
         dist_coeffs=tuple(float(d) for d in distortion.ravel()[:5]),
     )
-    return CalibrationResult(camera, float(rms), len(views))
+    return CalibrationResult(camera, float(rms))

@@ -3,11 +3,10 @@ import pytest
 from scipy.spatial.transform import Rotation
 
 from monocarta.evaluate import evaluate_trajectory
-from monocarta.geometry import Sim3, apply_sim3, invert_pose
+from monocarta.geometry import invert_pose
 from monocarta.loop import (
     LoopConfig,
     PoseGraph,
-    invert_sim3,
     optimize_pose_graph,
     pose_graph_residual,
 )
@@ -32,12 +31,6 @@ def random_similarities(count=8, seed=0):
         Rotation.random(count, rng=rng).as_matrix(),
         rng.normal(size=(count, 3)),
     )
-
-
-def test_invert_sim3():
-    S = Sim3(2.5, Rotation.from_euler("xyz", [1, 2, 3]).as_matrix(), np.array([1.0, -2, 3]))
-    points = np.random.default_rng(0).normal(size=(5, 3))
-    np.testing.assert_allclose(apply_sim3(invert_sim3(S), apply_sim3(S, points)), points)
 
 
 def test_residual_is_zero_for_consistent_edges_and_not_otherwise():

@@ -344,9 +344,3 @@ def optimize_pose_graph(
         max_nfev=30,
     )
     return unpack(solution.x)
-
-
-def invert_sim3(sim3: Sim3) -> Sim3:
-    """Swap source and destination."""
-    R = sim3.R_dst_src.T
-    return Sim3(1 / sim3.scale, R, -R @ sim3.t_dst_src / sim3.scale)
