@@ -1,0 +1,64 @@
+# Findings
+
+What the numbers in [results.md](results.md) say, written by hand. The robustness study covers
+`fr1_xyz` and `fr1_desk`, with 5 seeds per condition, and its low light and blur are simulated.
+
+## Low light: no clear winner
+
+- On `fr1_xyz` light makes no difference. Both frontends track 98 to 99% of the frames at about
+  1 cm ATE, even with 2.5% of the light left.
+- On `fr1_desk` the result is mixed. At 2.5% light ALIKED + LightGlue tracks more (median 98%
+  against 65%), but at 15% and 6% it tracks less (76% against 98%). ATE is similar.
+- The ranges are wide, because a run either loses the camera on the fast part of `fr1_desk` or
+  does not. Five runs are too few to rank the frontends here.
+
+## Motion blur: the learned frontend fails first
+
+- Up to 10 px both frontends work on `fr1_xyz`. On `fr1_desk`, both begin to lose frames at 10 px.
+- From 16 px ALIKED + LightGlue loses most frames, and at 24 px it never builds a lasting map.
+  ORB degrades more slowly but its error grows: at 24 px on `fr1_xyz` it tracks 59% of the frames
+  with an ATE of 7.4 cm.
+- **Low ATE does not mean success here.** ALIKED + LightGlue shows 1.0 cm at 16 px on `fr1_xyz`
+  because only 29% of the frames were tracked.
+
+### Why: the matches are there, the geometry rejects them
+
+On 40 frames of `fr1_xyz`, matched to the next sampled frame 5 frames later (median):
+
+| Blur length | ORB matches | ALIKED + LightGlue matches |
+|---|---|---|
+| 0 px | 423 | 747 |
+| 16 px | 198 | 342 |
+| 24 px | 112 | 217 |
+
+LightGlue finds about twice as many matches at every level, so the features are not what fails.
+These counts do not show how many of the matches are correct or how precise they are.
+
+One cause is the assumed keypoint error. ORB keypoints from coarse pyramid levels are allowed an
+error of up to 3.6 px. ALIKED works at a single scale and every keypoint is assumed accurate to
+1 px, so matches displaced by blur are rejected as outliers. A quick check with a larger
+`keypoint_sigma_px` (first 300 frames, one seed, share of frames tracked):
+
+| Condition | 1 px (default) | 2 px | 3 px |
+|---|---|---|---|
+| `fr1_xyz`, 16 px blur | 0% | 39% | 33% |
+| `fr1_desk`, 16 px blur | 0% | 14% | 74% |
+| `fr1_xyz`, 24 px blur | 0% | 0% | 0% |
+
+It helps at 16 px but not at 24 px, so it explains only part of the failure. The default was not
+changed: choosing it from these sequences would tune the system to its own benchmark. The study
+therefore compares the two frontends *in this pipeline*, and not the features in general.
+
+## Speed
+
+- ALIKED + LightGlue is not slower than ORB on this machine, but it needs the GPU.
+- Neither frontend reaches the 30 frames per second of the camera.
+- The CUDA matcher is 7.9 times as fast as OpenCV on the CPU and 2.0 times as fast as OpenCV CUDA
+  for 1500 descriptors, copies included. End to end that is only 1.1 to 1.2 times (one
+  timing run each), because most of the time per frame is spent elsewhere.
+
+## A crash found by the benchmark
+
+With 16 px blur one run stopped with a singular matrix: a wrong loop candidate made pose
+refinement diverge until every point was behind the camera. Refinement now stops in that case
+and the candidate is rejected (`test_refine_pose_rejects_a_pose_that_faces_away`).
