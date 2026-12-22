@@ -4,15 +4,15 @@ It only prepares a config and runs apps/run_slam.py in a second process, so the 
 responsive and the result is the same as on the command line.
 """
 
+from __future__ import annotations  # the hints below name tkinter, which may be missing
+
 import os
 import queue
 import subprocess
 import sys
 import threading
 import time
-import tkinter as tk
 from pathlib import Path
-from tkinter import filedialog, ttk
 
 import yaml
 
@@ -32,6 +32,12 @@ from monocarta.quickstart import (
     results_folder,
 )
 
+try:
+    import tkinter as tk
+    from tkinter import filedialog, ttk
+except ImportError:  # some systems package it separately from Python
+    tk = None
+
 OUTPUT = REPO / "runs" / "app"
 VIDEO_TYPES = [("Videos", "*.mp4 *.MP4 *.mov *.MOV *.mkv *.avi *.webm *.3gp"), ("All files", "*")]
 NO_PROFILE = "Guess (not calibrated)"
@@ -43,6 +49,16 @@ SWITCHES = {
     "voxel": "Also save cleaned copies: thin out to an even spacing",
     "mesh": "Also save a surface (mesh) of the detailed view",
 }
+NO_TK = f"""The start screen needs Tk, which this Python does not have. To install it:
+
+  Debian, Ubuntu    sudo apt install python3-tk
+  Fedora            sudo dnf install python3-tkinter
+  Arch              sudo pacman -S tk
+  macOS, Homebrew   brew install python-tk@{sys.version_info.major}.{sys.version_info.minor}
+
+Everything also works without the start screen, for example:
+
+  uv run python apps/run_slam.py --video room.mp4 --viewer"""
 BACKGROUND, TEXT, MUTED, ACCENT = "#0f1115", "#e6e6e6", "#9aa0a6", "#ffb74d"
 
 
@@ -340,6 +356,8 @@ def _environment() -> dict[str, str]:
 
 def main() -> None:
     """Open the start screen."""
+    if tk is None:
+        raise SystemExit(NO_TK)
     root = tk.Tk()
     StartScreen(root)
     root.mainloop()

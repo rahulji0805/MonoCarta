@@ -161,8 +161,9 @@ ATE is the median of 5 runs, over tracked frames only, so read it with the share
 
 Measured on a Ryzen 7 7435HS with an RTX 4060 Laptop GPU. All of these are slower than the
 30 frames per second of the camera. The table was measured before loop retrieval was made faster, so
-ORB now needs less time than it shows; see [docs/profiling.md](docs/profiling.md). For 1500 descriptors the CUDA matcher takes 0.31 ms, against
-2.49 ms for OpenCV on the CPU and 0.64 ms for OpenCV CUDA, copies included.
+ORB now needs less time than it shows; see [docs/profiling.md](docs/profiling.md). For 1500
+descriptors the CUDA matcher takes 0.31 ms, against 2.49 ms for OpenCV on the CPU and 0.64 ms for
+OpenCV CUDA, copies included.
 
 All tables and plots are in [docs/results.md](docs/results.md), and what they show is discussed in
 [docs/findings.md](docs/findings.md).
@@ -429,6 +430,7 @@ Future work: reliable mapping in the background, and IMU or stereo input.
 | Problem | What to do |
 |---|---|
 | `uv` is not found after installing | Open a new terminal |
+| "The start screen needs Tk" | Install it as the message says, or use `apps/run_slam.py`, which works without it |
 | "looking for a start" does not end | The video needs sideways motion and texture near its beginning |
 | The status says "lost" | Go back to a place seen before, walk more slowly, use more light |
 | You want to know why it was lost | See the end of the output, or `frames.csv` in the results folder |

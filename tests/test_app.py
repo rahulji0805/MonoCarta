@@ -1,7 +1,6 @@
 """The start screen, built in a hidden window. Skipped where no window can be opened."""
 
 import time
-import tkinter as tk
 
 import pytest
 
@@ -9,6 +8,8 @@ from monocarta import app
 from monocarta.camera import Camera
 from monocarta.profiles import save_profile
 from monocarta.quickstart import GUESSED_CAMERA
+
+tk = pytest.importorskip("tkinter", exc_type=ImportError)
 
 
 @pytest.fixture
