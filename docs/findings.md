@@ -4,6 +4,8 @@ What the numbers in [results.md](results.md) say, written by hand. Clean runs co
 sequences. The low light study covers only `fr1_xyz` and `fr1_desk`, with 5 seeds per condition, and
 its low light is simulated.
 
+A motion blur study was removed because its simulation was unrealistic.
+
 ## Feature budgets
 
 The frontends are compared with their default budgets, which are not equal: ORB may keep up to 1500
@@ -68,6 +70,8 @@ this was not confirmed.
 - With a GPU, ALIKED + LightGlue is faster than ORB on every sequence, by up to 2.4 times on
   `fr3_office`. Extraction is not the main reason: it creates less than half as many keyframes on
   the long sequences (180 against 406 on `fr3_office`), and keyframes are the slow frames.
+- The speeds were measured before loop retrieval was made faster ([profiling.md](profiling.md)), which
+  helps mainly ORB. The comparison with ORB was not repeated.
 - Neither frontend reaches the 30 frames per second of the camera.
 - The CUDA matcher is 7.9 times as fast as OpenCV on the CPU and 2.0 times as fast as OpenCV CUDA
   for 1500 descriptors, copies included. End to end that is only 1.04 to 1.20 times (one timing

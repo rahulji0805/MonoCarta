@@ -6,6 +6,7 @@ from monocarta.matching import (
     CudaDescriptorMatcher,
     DescriptorMatcher,
     EpipolarGate,
+    nearest_distances,
     paired_distances,
     pairwise_distances,
 )
@@ -155,3 +156,17 @@ def test_select_evenly_takes_one_per_cell_before_seconds():
     responses = np.array([5.0, 9.0, 7.0, 1.0, 2.0])
     assert set(select_evenly(positions, responses, 32, 3)) == {1, 3, 4}
     assert list(select_evenly(positions, responses, 32, 4))[-1] == 2
+
+
+@pytest.mark.parametrize("count", [1, 2, 700])
+def test_nearest_distances_equal_the_minimum_of_all_distances(count):
+    rng = np.random.default_rng(count)
+    a = rng.integers(0, 256, (300, 32), np.uint8)
+    b = rng.integers(0, 256, (count, 32), np.uint8)
+    b[0] = a[7]  # distance 0
+    b[-1] = ~a[8]  # the largest possible distance
+    np.testing.assert_array_equal(nearest_distances(a, b), pairwise_distances(a, b).min(axis=1))
+    unit = rng.normal(size=(50, 16)).astype(np.float32)
+    unit /= np.linalg.norm(unit, axis=1, keepdims=True)
+    expected = pairwise_distances(unit[:20], unit[20:]).min(axis=1)
+    np.testing.assert_array_equal(nearest_distances(unit[:20], unit[20:]), expected)

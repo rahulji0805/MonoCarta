@@ -19,6 +19,14 @@ KEYFRAME = [91, 127, 174]
 CURRENT = [255, 183, 77]
 MAPPED = [106, 224, 122]
 UNMAPPED = [255, 154, 60]
+REJECTED = [240, 70, 70]
+STATUS_COLORS = {"INITIALIZING": KEYFRAME, "TRACKING": MAPPED, "LOST": REJECTED}
+# Name, eye position and direction that points up on the screen. The floor is at z = 0.
+VIEW_PRESETS = (
+    ("Map", (0.0, -2.2, 1.6), (0.0, 0.0, 1.0)),
+    ("Top", (0.0, 0.0, 3.2), (0.0, 1.0, 0.0)),
+    ("Front", (0.0, -2.8, 0.3), (0.0, 0.0, 1.0)),
+)
 # Keyframe counts at which the floor is fitted. The second fit sees more of the scene. After
 # that the map must not turn any more, because the user may be dragging it.
 FLOOR_FITS = (1, 10)
@@ -29,8 +37,11 @@ def make_blueprint() -> rrb.Blueprint:
     """Layout: camera feed and counters at the left (30%), the 3D map filling the rest.
 
     Rerun cannot place one view on top of another, so the feed sits beside the map instead
-    of inside its corner. The recorded video (recorder.py) has the overlay.
+    of inside its corner. The recorded video (recorder.py) has the overlay. The preset views are
+    tabs: each has its own eye, so turning one does not change the others.
     """
+    maps = [_map_view(name, position, up) for name, position, up in VIEW_PRESETS]
+    maps.append(_map_view("Through the camera", (0.0, -2.2, 1.6), (0.0, 0.0, 1.0), follow=True))
     return rrb.Blueprint(
         rrb.Horizontal(
             rrb.Vertical(
@@ -38,22 +49,43 @@ def make_blueprint() -> rrb.Blueprint:
                 rrb.TextDocumentView(origin="counters", name="Status"),
                 row_shares=[3, 2],
             ),
-            rrb.Spatial3DView(
-                origin="map",
-                name="Map",
-                # The desk is the floor, z points up, and the walk starts at negative y.
-                eye_controls=rrb.EyeControls3D(
-                    kind=rrb.Eye3DKind.Orbital,
-                    position=[0.0, -2.2, 1.6],
-                    look_target=[0.0, 0.0, 0.0],
-                    eye_up=[0.0, 0.0, 1.0],
+            rrb.Vertical(
+                rrb.Tabs(*maps, active_tab=0),
+                rrb.Horizontal(
+                    rrb.TimeSeriesView(origin="tracking/inliers", name="Inliers"),
+                    rrb.StateTimelineView(origin="tracking/state", name="Status and loss reason"),
                 ),
-                background=BACKGROUND,
-                line_grid=rrb.LineGrid3D(color=GRID),
+                row_shares=[4, 1],
             ),
             column_shares=[3, 7],
         ),
         collapse_panels=True,
+    )
+
+
+def _map_view(
+    name: str,
+    position: tuple[float, float, float],
+    up: tuple[float, float, float],
+    follow: bool = False,
+) -> rrb.Spatial3DView:
+    # Rerun puts the eye into a followed camera. The path and the frames around it, seen from
+    # their own centre line, would then cover the picture.
+    hidden = ["path", "keyframes", "rays"] if follow else []
+    # The desk is the floor, z points up, and the walk starts at negative y.
+    return rrb.Spatial3DView(
+        origin="map",
+        contents=["+ $origin/**", *[f"- $origin/world/{name}/**" for name in hidden]],
+        name=name,
+        eye_controls=rrb.EyeControls3D(
+            kind=rrb.Eye3DKind.Orbital,
+            position=position,
+            look_target=[0.0, 0.0, 0.0],
+            eye_up=up,
+            tracking_entity="map/world/camera" if follow else None,
+        ),
+        background=BACKGROUND,
+        line_grid=rrb.LineGrid3D(color=GRID),
     )
 
 
@@ -70,6 +102,14 @@ class RerunViewer:
         if save_path is not None:
             rr.save(save_path)
         rr.send_blueprint(make_blueprint())
+        self.last_state: tuple[str, str] | None = None
+        rr.log(
+            "tracking/state/status",
+            rr.StateConfiguration(
+                values=list(STATUS_COLORS), colors=np.array(list(STATUS_COLORS.values()), np.uint8)
+            ),
+            static=True,
+        )
 
     def show(
         self,
@@ -96,6 +136,9 @@ class RerunViewer:
         rr.log(
             "feed/keypoints", rr.Points2D(frame.features.raw_keypoints, colors=colors, radii=1.5)
         )
+        rejected = frame.features.raw_keypoints[result.report.rejected]
+        rr.log("feed/rejected", rr.Points2D(rejected, colors=REJECTED, radii=3.0))
+        self._show_tracking(result)
         self._show_counters(result, slam_map, display_cloud)
         if result.is_keyframe:
             self.keyframe_updates += 1
@@ -172,6 +215,16 @@ class RerunViewer:
             ),
         )
 
+    def _show_tracking(self, result: FrameResult) -> None:
+        rr.log("tracking/inliers", rr.Scalars(result.report.inliers))
+        reason = result.report.reason.value if result.report.reason else ""
+        state = result.status.value, reason
+        if state == self.last_state:
+            return  # a state lasts until the next change
+        self.last_state = state
+        rr.log("tracking/state/status", rr.StateChange(state=state[0]))
+        rr.log("tracking/state/reason", rr.StateChange(state=reason))  # empty ends the state
+
     def _show_counters(
         self,
         result: FrameResult,
@@ -183,7 +236,13 @@ class RerunViewer:
             f"- map points: {slam_map.num_points}",
             f"- keyframes: {len(slam_map.keyframes)}",
             f"- time per frame: {result.milliseconds:.0f} ms",
+            f"- matches: {result.report.inliers} inliers, {len(result.report.rejected)} rejected",
         ]
+        if result.report.reason is not None:
+            lines.append(f"- **no pose: {result.report.reason.value}**")
+        if result.report.relocalization:
+            lines.append(f"- relocalization: {result.report.relocalization}")
         if display_cloud is not None:
             lines.append(f"- display cloud: {len(display_cloud[0])} points (not used for tracking)")
+        lines += ["", "Feed: green is in the map, orange is not, red is a rejected match."]
         rr.log("counters", rr.TextDocument("\n".join(lines), media_type="text/markdown"))

@@ -1,12 +1,10 @@
-"""Tests for umeyama_sim3, which the project author writes by hand ([ME] in the spec)."""
+"""Tests for umeyama_sim3, the alignment that every ATE depends on."""
 
 import numpy as np
 import pytest
 from scipy.spatial.transform import Rotation
 
 from monocarta.geometry import Sim3, apply_sim3, umeyama_sim3
-
-pytestmark = pytest.mark.me
 
 
 def random_points(count: int = 40, seed: int = 0) -> np.ndarray:

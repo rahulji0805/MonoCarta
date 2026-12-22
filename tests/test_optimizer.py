@@ -176,3 +176,15 @@ def test_update_pose_moves_in_the_camera_frame():
     np.testing.assert_allclose(
         T_cw[:3, :3], Rotation.from_euler("z", 90, degrees=True).as_matrix(), atol=1e-12
     )
+
+
+def test_threads_do_not_change_a_single_bit(monkeypatch):
+    rng = np.random.default_rng(0)
+    a = scipy.sparse.random_array((120, 900), density=0.05, rng=rng, format="csr")
+    b = scipy.sparse.random_array((900, 120), density=0.05, rng=rng, format="csr")
+    alone = optimizer._dense_product(a, b)
+    np.testing.assert_array_equal(alone, (a @ b).toarray())
+    monkeypatch.setattr(optimizer, "_MIN_ENTRIES_FOR_THREADS", 0)
+    for threads in (1, 3, 8):
+        monkeypatch.setattr(optimizer, "_THREADS", threads)
+        np.testing.assert_array_equal(optimizer._dense_product(a, b), alone)

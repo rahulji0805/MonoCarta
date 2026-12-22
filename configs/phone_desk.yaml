@@ -10,6 +10,7 @@ source:
 # Estimated from the desk video itself, by bundle adjustment over poses, points, focal length,
 # k1 and k2, with the principal point held at the image centre. The chessboard video could not be
 # used: the board was hardly tilted, and subsets of its views gave fx from 664 to 1018.
+camera_source: estimated
 camera:
   fx: 928.8
   fy: 928.8

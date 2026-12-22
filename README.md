@@ -19,6 +19,9 @@ GPS and no markers.
 
 - **Easy to start:** one command opens a window; choose a video and press Start
 - **Live 3D view** that you can turn, zoom and scrub through time
+- **Video or live camera**, with stored calibration profiles
+- **Export** as PLY point clouds, an optional mesh, and a description of the run
+- **Says why it got lost:** every frame without a pose has a reason
 - **Two frontends:** classic ORB features on the CPU, or learned ALIKED + LightGlue on the GPU
 - **Written to be read:** tracking, mapping, bundle adjustment and loop closure are implemented
   here in short Python functions
@@ -40,7 +43,7 @@ The idea in five steps:
 
 ```mermaid
 flowchart LR
-    S[Frame source<br/>video, images, TUM] --> F[Feature extractor<br/>ORB or ALIKED]
+    S[Frame source<br/>video, camera, images, TUM] --> F[Feature extractor<br/>ORB or ALIKED]
     F --> I[Two-view<br/>initializer]
     F --> T[Tracker<br/>PnP + pose refinement]
     I --> M[(Map<br/>keyframes, points)]
@@ -157,8 +160,10 @@ ATE is the median of 5 runs, over tracked frames only, so read it with the share
 | `fr3_office` | 5.7 | 6.2 | 13.6 |
 
 Measured on a Ryzen 7 7435HS with an RTX 4060 Laptop GPU. All of these are slower than the
-30 frames per second of the camera. For 1500 descriptors the CUDA matcher takes 0.31 ms, against
-2.49 ms for OpenCV on the CPU and 0.64 ms for OpenCV CUDA, copies included.
+30 frames per second of the camera. The table was measured before loop retrieval was made faster, so
+ORB now needs less time than it shows; see [docs/profiling.md](docs/profiling.md). For 1500
+descriptors the CUDA matcher takes 0.31 ms, against 2.49 ms for OpenCV on the CPU and 0.64 ms for
+OpenCV CUDA, copies included.
 
 All tables and plots are in [docs/results.md](docs/results.md), and what they show is discussed in
 [docs/findings.md](docs/findings.md).
@@ -239,6 +244,8 @@ uv run monocarta
 
 - **Recording videos** needs `ffmpeg`: `winget install Gyan.FFmpeg`, `brew install ffmpeg`, or your
   Linux package manager.
+- **The mesh export** needs scikit-image, which is part of `--all-extras`. To add only this:
+  `uv sync --inexact --extra mesh`. It also needs the detailed view, so PyTorch.
 - **The CUDA matcher** speeds up ORB a little and needs the CUDA toolkit: [cpp/README.md](cpp/README.md).
 - **Docker:** `docker build -t monocarta .` makes a CPU image; its use is described in the
   [Dockerfile](Dockerfile).
@@ -253,6 +260,14 @@ uv run monocarta
 2. Press **Start**. The 3D window opens, and the map grows while the video is processed.
 3. With an NVIDIA GPU, wait after the last frame: a detailed colored cloud replaces the points. For
    a 22 second video this took about 20 seconds.
+
+Every run gets its own folder in `runs/app`, which **Open results folder** shows. **Stop** ends the run
+early and still saves everything. Under **Advanced** you can choose a camera profile, clean-up and
+the mesh.
+
+The 3D window has tabs for the free view, the view from the top, from the front, and through the
+camera. Next to them are the video with used matches and rejected ones, the number of inliers, and
+the tracking status over time.
 
 | Mouse in the 3D window | Effect |
 |---|---|
@@ -270,10 +285,51 @@ a sequence of the TUM RGB-D benchmark.
 - Use good light and a scene with texture, such as books, posters or a keyboard.
 - Lock focus, exposure and zoom, and turn off video stabilization.
 
-A video without a calibration gets a guessed camera, so its map may be a little bent. For a better
-map, calibrate with a chessboard video at the same zoom, and put the result in a copy of
-[configs/phone_desk.yaml](configs/phone_desk.yaml). Tilt the board well in all directions: a low RMS
-error alone does not prove a good calibration.
+### Calibrating your camera
+
+A video without a calibration gets a guessed camera, so its map may be bent; the program warns about
+this. For a better map, film a chessboard at the same zoom and store the result as a profile:
+
+```bash
+uv run python apps/calibrate.py board.mp4 --corners 9x6 --save my_phone
+uv run python apps/run_slam.py --video room.mp4 --camera my_phone --viewer
+```
+
+`--corners` counts the inner corners, where four squares meet. Tilt the board well in all directions:
+a low RMS error alone does not prove a good calibration. Profiles are stored in `configs/cameras/`
+and also appear in the start screen. A profile is scaled if the video has another resolution, and
+refused if it has another aspect ratio.
+
+### Live camera
+
+```bash
+uv run python apps/run_slam.py --webcam --camera my_webcam --viewer --export
+```
+
+`--webcam 1` chooses another camera. Press Ctrl+C once to stop and save. Processing is slower than a
+camera, so it always continues with the newest image and drops the others; move slowly. The number of
+dropped images is printed. This was tested with a simulated camera, not yet with a real one.
+
+### Export
+
+Add `--export` to any run. The files appear in the folder given with `--output`:
+
+| File | Content |
+|---|---|
+| `map.ply` | The points used for tracking: position and color, binary PLY |
+| `detailed.ply` | The detailed cloud, with `--detailed` |
+| `mesh.ply` | A surface of the detailed cloud, with `--detailed --mesh` |
+| `*_cleaned.ply` | Cleaned copies, with the options below |
+| `metadata.json` | Git commit, settings, frames, keyframes, loops, point counts, camera source, axes |
+| `trajectory.txt` | Camera path in the TUM format (always written) |
+| `frames.csv` | Status, matches, inliers and reason of loss per frame (always written) |
+
+MeshLab, CloudCompare and Blender are among the programs that read PLY.
+
+Clean-up is off by default and never changes the map or the raw files: `--clean-outliers` drops points
+far from their neighbours, `--clean-radius` drops points with hardly any neighbours, and `--voxel`
+thins the cloud out. The mesh is only as complete as the detailed cloud: places seen from few sides
+stay open, and fine detail is smoothed.
 
 ### Command line
 
@@ -285,12 +341,17 @@ Everything can also be run with a config file. Put `uv run python` before each c
 | End with the detailed view | `apps/run_slam.py --config configs/tum_fr1_desk.yaml --viewer --detailed` |
 | Choose learned features | `apps/run_slam.py --config configs/tum_fr1_desk.yaml --frontend aliked_lightglue` |
 | Record an MP4 and a GIF | `apps/record_demo.py --config configs/tum_fr1_desk.yaml` |
-| Calibrate a camera | `apps/calibrate.py board.mp4 --corners 9x6` |
+| Calibrate a camera | `apps/calibrate.py board.mp4 --corners 9x6 --save NAME` |
+| Run on any video | `apps/run_slam.py --video room.mp4 --viewer` |
+| Export clouds and a mesh | `apps/run_slam.py --config configs/tum_fr1_desk.yaml --detailed --export --mesh` |
+| Show stored camera profiles | `apps/run_slam.py --list-cameras` |
+| Measure the time per stage | `apps/run_slam.py --config configs/tum_fr1_desk.yaml --profile` |
 | Evaluate a trajectory | `apps/eval_traj.py GROUNDTRUTH.txt ESTIMATE.txt` |
 | Repeat the whole benchmark | `scripts/benchmark.py` (needs `--all-extras`; takes hours) |
 
 Trajectories are saved in the TUM format, `timestamp tx ty tz qx qy qz qw`, camera-to-world. Frames
-without a pose are written as `# LOST <timestamp>`.
+without a pose are written as `# LOST <timestamp>`. Where the time goes is described in
+[docs/profiling.md](docs/profiling.md).
 
 ## Repository structure
 
@@ -299,6 +360,7 @@ MonoCarta/
 ├── src/monocarta/          the library
 │   ├── system.py           connects all parts; the best place to start reading
 │   ├── sources.py          reads videos, image folders and TUM sequences
+│   ├── webcam.py           live camera; always gives the newest image
 │   ├── camera.py           camera model and lens distortion
 │   ├── features.py         ORB features, spread evenly over the image
 │   ├── learned.py          ALIKED features and LightGlue matching
@@ -311,12 +373,18 @@ MonoCarta/
 │   ├── optimizer.py        pose refinement and bundle adjustment
 │   ├── loop.py             loop closure and pose graph
 │   ├── dense.py            detailed view (plane-sweep stereo)
+│   ├── mesh.py             optional surface of the detailed cloud
+│   ├── cloud.py            clean-up of point clouds
+│   ├── export.py           PLY files and metadata
 │   ├── display.py          denser points for viewing, floor levelling
 │   ├── viewer.py           live 3D window (Rerun)
+│   ├── diagnostics.py      why frames were lost, and the per-frame table
+│   ├── profiling.py        optional timer for every stage
 │   ├── recorder.py         draws the demo as MP4 and GIF
 │   ├── app.py              start screen
 │   ├── quickstart.py       examples and settings behind the start screen
 │   ├── calibration.py      camera calibration from a chessboard
+│   ├── profiles.py         stored camera profiles
 │   ├── config.py           loads the YAML settings
 │   ├── evaluate.py         trajectory errors (ATE, RPE)
 │   └── degrade.py          simulated low light
@@ -329,12 +397,11 @@ MonoCarta/
 ├── configs/                one settings file per video or dataset
 ├── scripts/                dataset download, benchmark, report
 ├── tests/                  unit tests, many on a synthetic scene
-├── docs/                   results, findings, images
+├── docs/                   design, results, findings, profiling, images
 ├── .github/workflows/      automatic tests on GitHub
 ├── Dockerfile              CPU image
 ├── pyproject.toml          packages and tool settings
-├── uv.lock                 exact package versions
-└── MONOCARTA_SPEC.md       original plan and acceptance targets
+└── uv.lock                 exact package versions
 ```
 
 Two folders appear only on your computer and are not in Git: `data/` for videos and datasets, and
@@ -344,23 +411,35 @@ Two folders appear only on your computer and are not in Git: `data/` for videos 
 
 - The scale of the map is arbitrary, as with any single camera without other sensors.
 - It needs sideways motion to start, and can lose tracking on plain surfaces or fast turns.
-- It reads recorded videos, not a live camera. Mapping and tracking share one thread, so frames that
-  become keyframes take much longer than the others.
+- It is slower than a camera. Mapping and tracking share one thread, so frames that become keyframes
+  take much longer than the others, and a live camera loses images meanwhile. Fast motion is
+  therefore more likely to fail live than with a recorded video. Mapping in the background was tried
+  and [left out](docs/profiling.md): it was faster, but missed loops with ORB.
+- When a long recording closes a loop, the whole map is adjusted at once. With ORB on `fr3_office`
+  that frame takes about 10 seconds.
+- A guessed camera gives a bent map. How much depends on the camera.
+- The mesh has holes where the detailed cloud has too few points, and it has no texture images.
 - Plain or shiny surfaces, such as walls and screens, stay empty in the detailed view.
 - Moving objects are not modelled.
 - The low light of the study is simulated, so it only approximates real recordings.
 
-Future work: a live camera, mapping in a separate process, IMU or stereo input, and surfaces instead
-of points.
+Future work: reliable mapping in the background, and IMU or stereo input.
 
 ## Troubleshooting
 
 | Problem | What to do |
 |---|---|
 | `uv` is not found after installing | Open a new terminal |
+| "The start screen needs Tk" | Install it as the message says, or use `apps/run_slam.py`, which works without it |
 | "looking for a start" does not end | The video needs sideways motion and texture near its beginning |
 | The status says "lost" | Go back to a place seen before, walk more slowly, use more light |
-| The map looks bent | Calibrate the camera; do not change the zoom between recordings |
+| You want to know why it was lost | See the end of the output, or `frames.csv` in the results folder |
+| The map looks bent | Calibrate the camera and use its profile; do not change the zoom between recordings |
+| "the aspect ratio differs" | The profile was made with another image format. Calibrate again in the format of the video |
+| The calibration finds no board | `--corners` counts inner corners: a board of 8x8 squares is `7x7` |
+| "cannot open camera" | Close other programs that use it, or try `--webcam 1` |
+| `--mesh` needs scikit-image | `uv sync --inexact --extra mesh` |
+| The start screen says "This did not work" | The full output is in `log.txt`; press **Open results folder** |
 | The detailed view does not appear | It needs `uv sync --all-extras` and an NVIDIA GPU. Check with `uv run python -c "import torch; print(torch.cuda.is_available())"` |
 | The first run with learned features is slow to start | It downloads the network weights once |
 
@@ -393,8 +472,8 @@ uv run pytest
 uv run ruff check . && uv run ruff format --check .
 ```
 
-GitHub Actions runs both on Linux, Windows and macOS. The original plan with its acceptance targets
-is in [MONOCARTA_SPEC.md](MONOCARTA_SPEC.md).
+GitHub Actions runs both on Linux, Windows and macOS. The architecture, the rules and
+the targets, met or not, are in [docs/design.md](docs/design.md).
 
 ## License
 

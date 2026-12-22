@@ -1,13 +1,19 @@
+from datetime import datetime
+from pathlib import Path
+
 import cv2
 import numpy as np
 import pytest
 
 from monocarta.camera import Camera
 from monocarta.quickstart import (
+    RunOptions,
     available_examples,
     choose_frontend,
     config_for_video,
     describe_progress,
+    explain_failure,
+    results_folder,
 )
 from monocarta.sources import make_source
 
@@ -53,3 +59,26 @@ def test_progress_is_readable():
     assert "97%" in describe_progress("tracked frames   646/663")
     assert "427,525 points" in describe_progress("detailed view    427525 points in 20 s")
     assert describe_progress("local BA         96.5 ms per keyframe") is None
+
+
+def test_options_without_effect_are_left_out():
+    nothing = RunOptions(clean_outliers=True, voxel=True, mesh=True).arguments()
+    assert not {"--export", "--clean-outliers", "--voxel", "--mesh"} & set(nothing)
+    no_gpu = RunOptions(export=True, mesh=True, voxel=True).arguments()
+    assert {"--export", "--voxel"} <= set(no_gpu)
+    assert "--mesh" not in no_gpu
+    assert "--mesh" in RunOptions(detailed=True, export=True, mesh=True).arguments()
+
+
+def test_every_run_gets_a_new_folder(tmp_path):
+    now = datetime(2026, 1, 2, 3, 4, 5)
+    first = results_folder(Path("my video (1).mp4"), tmp_path, now)
+    assert first.name == "my_video_1-20260102-030405"
+    first.mkdir()
+    assert results_folder(Path("my video (1).mp4"), tmp_path, now).name.endswith("-2")
+
+
+def test_failures_are_explained():
+    assert explain_failure(["x\n", "run_slam.py: error: no camera\n", "later\n"]) == "no camera"
+    assert explain_failure(["Traceback\n", "ValueError: bad size\n", "\n"]) == "bad size"
+    assert "without a message" in explain_failure([])

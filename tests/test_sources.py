@@ -191,7 +191,7 @@ def test_make_source_from_config(tmp_path):
     source = make_source({"type": "image_folder", "path": tmp_path, "fps": 30})
     assert len(list(source)) == 1
     with pytest.raises(ValueError, match="unknown source type"):
-        make_source({"type": "webcam", "path": "0"})
+        make_source({"type": "radar", "path": "0"})
 
 
 def test_config_must_be_a_mapping(tmp_path):

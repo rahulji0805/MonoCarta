@@ -4,30 +4,61 @@ It only prepares a config and runs apps/run_slam.py in a second process, so the 
 responsive and the result is the same as on the command line.
 """
 
+from __future__ import annotations  # the hints below name tkinter, which may be missing
+
 import os
 import queue
 import subprocess
 import sys
 import threading
-import tkinter as tk
+import time
 from pathlib import Path
-from tkinter import filedialog, ttk
 
 import yaml
 
 from monocarta.config import load_config
+from monocarta.profiles import list_profiles, load_profile
 from monocarta.quickstart import (
+    GUESSED_CAMERA,
     REPO,
+    RunOptions,
     available_examples,
+    can_make_mesh,
     can_use_learned_features,
     choose_frontend,
     config_for_video,
     describe_progress,
+    explain_failure,
+    results_folder,
 )
+
+try:
+    import tkinter as tk
+    from tkinter import filedialog, ttk
+except ImportError:  # some systems package it separately from Python
+    tk = None
 
 OUTPUT = REPO / "runs" / "app"
 VIDEO_TYPES = [("Videos", "*.mp4 *.MP4 *.mov *.MOV *.mkv *.avi *.webm *.3gp"), ("All files", "*")]
-GUESSED_CAMERA = "This video has no calibration, so the camera is guessed: the map may be bent."
+NO_PROFILE = "Guess (not calibrated)"
+EXAMPLE_CAMERA = "Camera of the example"
+SWITCHES = {
+    "export": "Save the clouds as PLY files, with a description of the run",
+    "clean_outliers": "Also save cleaned copies: drop points far from their neighbours",
+    "clean_radius": "Also save cleaned copies: drop points with hardly any neighbours",
+    "voxel": "Also save cleaned copies: thin out to an even spacing",
+    "mesh": "Also save a surface (mesh) of the detailed view",
+}
+NO_TK = f"""The start screen needs Tk, which this Python does not have. To install it:
+
+  Debian, Ubuntu    sudo apt install python3-tk
+  Fedora            sudo dnf install python3-tkinter
+  Arch              sudo pacman -S tk
+  macOS, Homebrew   brew install python-tk@{sys.version_info.major}.{sys.version_info.minor}
+
+Everything also works without the start screen, for example:
+
+  uv run python apps/run_slam.py --video room.mp4 --viewer"""
 BACKGROUND, TEXT, MUTED, ACCENT = "#0f1115", "#e6e6e6", "#9aa0a6", "#ffb74d"
 
 
@@ -44,6 +75,14 @@ class StartScreen:
         self.messages: queue.Queue[tuple[str, str]] = queue.Queue()
         self.choice = tk.StringVar(value=next(iter(self.examples), ""))
         self.note = tk.StringVar()
+        self.camera = tk.StringVar(value=EXAMPLE_CAMERA)
+        self.switches = {name: tk.BooleanVar(value=False) for name in SWITCHES}
+        self.switches["export"].set(True)
+        self.has_gpu: bool | None = None  # unknown until the first start; PyTorch loads slowly
+        self.has_mesh = can_make_mesh()
+        self.elapsed = tk.StringVar()
+        self.started_at: float | None = None
+        self.results: Path | None = None  # folder of the last run
         self.status = tk.StringVar(value="Choose a video or an example, then press Start.")
         self._build()
         root.protocol("WM_DELETE_WINDOW", self.close)
@@ -63,6 +102,15 @@ class StartScreen:
         style.map("TButton", background=[("active", "#2c323d")], foreground=[("disabled", MUTED)])
         style.configure("Start.TButton", background=ACCENT, foreground="#191919")
         style.map("Start.TButton", background=[("disabled", "#20242c"), ("active", "#ffc979")])
+        style.configure("Link.TButton", background=BACKGROUND, foreground=MUTED, padding=(0, 4))
+        style.map("Link.TButton", background=[("active", BACKGROUND)])
+        style.configure("TCheckbutton", font=("sans-serif", 11), indicatorbackground="#20242c")
+        style.map(
+            "TCheckbutton",
+            background=[("active", BACKGROUND)],
+            foreground=[("disabled", MUTED)],
+            indicatorforeground=[("disabled", MUTED), ("!disabled", ACCENT)],
+        )
         style.configure("TCombobox", fieldbackground="#20242c", arrowcolor=TEXT, padding=6)
         style.map("TCombobox", fieldbackground=[("readonly", "#20242c")])
 
@@ -81,9 +129,10 @@ class StartScreen:
         self.open_button = ttk.Button(row, text="Open video...", command=self._open_video)
         self.open_button.pack(side="left")
         ttk.Label(self.root, textvariable=self.note, style="Note.TLabel", wraplength=520).pack(
-            anchor="w", pady=(0, 14)
+            anchor="w", pady=(0, 6)
         )
-        ttk.Label(self.root, text="2.  Watch the map grow").pack(anchor="w")
+        self._build_advanced()
+        ttk.Label(self.root, text="2.  Watch the map grow").pack(anchor="w", pady=(14, 0))
         row = ttk.Frame(self.root)
         row.pack(fill="x", pady=8)
         self.start_button = ttk.Button(
@@ -91,15 +140,49 @@ class StartScreen:
         )
         self.start_button.pack(side="left", padx=(0, 10))
         self.stop_button = ttk.Button(row, text="Stop", command=self._stop)
-        self.stop_button.pack(side="left")
+        self.stop_button.pack(side="left", padx=(0, 10))
+        self.folder_button = ttk.Button(row, text="Open results folder", command=self._open_folder)
+        self.folder_button.pack(side="left")
+        ttk.Label(row, textvariable=self.elapsed, style="Muted.TLabel").pack(side="right")
         ttk.Label(self.root, textvariable=self.status, style="Muted.TLabel", wraplength=520).pack(
             anchor="w", pady=(6, 0)
         )
         self._set_running(False)
 
+    def _build_advanced(self) -> None:
+        self.advanced_button = ttk.Button(
+            self.root, text="Advanced  +", command=self._toggle_advanced, style="Link.TButton"
+        )
+        self.advanced_button.pack(anchor="w")
+        self.advanced = ttk.Frame(self.root)
+        row = ttk.Frame(self.advanced)
+        row.pack(fill="x", pady=(4, 8))
+        ttk.Label(row, text="Camera profile").pack(side="left", padx=(0, 10))
+        self.camera_box = ttk.Combobox(row, textvariable=self.camera, state="readonly", width=30)
+        self.camera_box.pack(side="left")
+        self.camera_box.bind("<<ComboboxSelected>>", lambda _: self._choose_camera())
+        self.switch_boxes = {}
+        for name, text in SWITCHES.items():
+            box = ttk.Checkbutton(
+                self.advanced,
+                text=text,
+                variable=self.switches[name],
+                command=lambda: self._set_running(False),
+            )
+            box.pack(anchor="w", padx=(0 if name == "export" else 24, 0), pady=1)
+            self.switch_boxes[name] = box
+
+    def _toggle_advanced(self) -> None:
+        if self.advanced.winfo_manager():
+            self.advanced.pack_forget()
+            self.advanced_button.configure(text="Advanced  +")
+        else:
+            self.advanced.pack(fill="x", after=self.advanced_button)
+            self.advanced_button.configure(text="Advanced  -")
+
     def _use_example(self) -> None:
         self.video = None
-        self.note.set("")
+        self.camera.set(EXAMPLE_CAMERA)
         self.box.selection_clear()
         self._set_running(False)
 
@@ -112,52 +195,75 @@ class StartScreen:
         """Select a video file instead of an example."""
         self.video = path
         self.choice.set(path.name)
-        self.note.set(GUESSED_CAMERA)
+        if self.camera.get() == EXAMPLE_CAMERA:
+            self.camera.set(NO_PROFILE)
+        self._set_running(False)
+
+    def _choose_camera(self) -> None:
+        self.camera_box.selection_clear()
         self._set_running(False)
 
     def _start(self) -> None:
         source = self.video or self.examples[self.choice.get()]
+        name = self.camera.get()
+        profile = None if self.video is None or name == NO_PROFILE else name
+        chosen = {name: bool(switch.get()) for name, switch in self.switches.items()}
         self.stopped = False
+        self.started_at = time.monotonic()
+        self.results = results_folder(source, OUTPUT)
         self._set_running(True)
         self.status.set("Starting; the 3D window opens in a few seconds...")
-        threading.Thread(target=self._work, args=(source,), daemon=True).start()
+        threading.Thread(
+            target=self._work, args=(source, profile, chosen, self.results), daemon=True
+        ).start()
 
-    def _work(self, source: Path) -> None:
+    def _work(
+        self, source: Path, profile: str | None, chosen: dict[str, bool], folder: Path
+    ) -> None:
         """Runs in a second thread: prepare the config, then pass on what SLAM prints."""
-        last_line = ""
+        printed: list[str] = []
         try:
-            config = load_config(source) if source.suffix == ".yaml" else config_for_video(source)
-            has_gpu = can_use_learned_features()
-            config = choose_frontend(config, has_gpu)
-            OUTPUT.mkdir(parents=True, exist_ok=True)
-            config_file = OUTPUT / "config.yaml"
+            if source.suffix == ".yaml":
+                config = load_config(source)
+            else:
+                config = config_for_video(source, load_profile(profile) if profile else None)
+            self.has_gpu = can_use_learned_features()
+            config = choose_frontend(config, self.has_gpu)
+            folder.mkdir(parents=True)
+            config_file = folder / "config.yaml"
             config_file.write_text(yaml.safe_dump(config, sort_keys=False), encoding="utf-8")
             if self.stopped:
                 self.messages.put(("done", "Stopped."))
                 return
+            options = RunOptions(detailed=self.has_gpu, **chosen)
             self.process = subprocess.Popen(
-                [sys.executable, "-u", "apps/run_slam.py", "--viewer", "--display-cloud"]
-                + ["--config", str(config_file), "--output", str(OUTPUT)]
-                + (["--detailed"] if has_gpu else []),
+                [sys.executable, "-u", "apps/run_slam.py", *options.arguments()]
+                + ["--config", str(config_file), "--output", str(folder)],
                 cwd=REPO,
                 env=_environment(),
+                stdin=subprocess.PIPE,
                 stdout=subprocess.PIPE,
                 stderr=subprocess.STDOUT,
                 text=True,
             )
-            for line in self.process.stdout:
-                last_line = line.strip() or last_line
-                message = describe_progress(line)
-                if message:
-                    self.messages.put(("status", message))
+            if self.stopped:  # Stop was pressed while the program was starting
+                self._send_stop()
+            with open(folder / "log.txt", "w", encoding="utf-8") as log:
+                for line in self.process.stdout:
+                    log.write(line)
+                    printed.append(line)
+                    message = describe_progress(line)
+                    if message:
+                        self.messages.put(("status", message))
             code = self.process.wait()
         except Exception as error:  # shown to the user, who may not see a terminal
             self.messages.put(("done", f"This did not work: {error}"))
             return
-        if self.stopped:
-            self.messages.put(("done", "Stopped."))
-        elif code != 0:
-            self.messages.put(("done", f"This did not work: {last_line}"))
+        if code != 0:
+            reason = explain_failure(printed)
+            self.messages.put(("done", f"This did not work: {reason} (details: log.txt)"))
+        elif self.stopped:
+            self.messages.put(("done", "Stopped. Everything up to that point is saved."))
         else:
             self.messages.put(("done", ""))
 
@@ -168,25 +274,78 @@ class StartScreen:
                 self.status.set(text)
             if kind == "done":
                 self.process = None
+                self._show_elapsed()
+                self.started_at = None
                 self._set_running(False)
+        self._show_elapsed()
         self.root.after(100, self._poll)
+
+    def _show_elapsed(self) -> None:
+        if self.started_at is not None:
+            minutes, seconds = divmod(int(time.monotonic() - self.started_at), 60)
+            self.elapsed.set(f"Elapsed {minutes}:{seconds:02d}")
+
+    def _open_folder(self) -> None:
+        try:
+            open_folder(self.results)
+        except OSError:
+            self.status.set(f"The results are in {self.results}")
 
     def _set_running(self, running: bool) -> None:
         self.box.configure(state="disabled" if running else "readonly")
         self.open_button.configure(state="disabled" if running else "normal")
+        # Examples bring their own camera; a profile only makes sense for one's own video.
+        own_video = self.video is not None
+        self.camera_box.configure(
+            state="readonly" if own_video and not running else "disabled",
+            values=[NO_PROFILE, *(p.name for p in list_profiles())],
+        )
+        guessed = own_video and self.camera.get() == NO_PROFILE
+        self.note.set(f"{GUESSED_CAMERA}\nProfiles are under Advanced." if guessed else "")
+        export = self.switches["export"].get()
+        for name, box in self.switch_boxes.items():
+            usable = not running and (name == "export" or export)
+            if name == "mesh":  # it is made from the detailed view, which needs a GPU
+                usable = usable and self.has_mesh and self.has_gpu is not False
+            box.configure(state="normal" if usable else "disabled")
+        has_results = self.results is not None and self.results.is_dir()
+        self.folder_button.configure(state="normal" if has_results else "disabled")
         ready = not running and bool(self.choice.get())
         self.start_button.configure(state="normal" if ready else "disabled")
         self.stop_button.configure(state="normal" if running else "disabled")
 
     def _stop(self) -> None:
+        """Ask SLAM to finish the current frame and to save its results."""
+        self.stopped = True
+        if self.process is not None:
+            self.status.set("Stopping, and saving the results...")
+            self.stop_button.configure(state="disabled")
+            self._send_stop()
+
+    def _send_stop(self) -> None:
+        try:
+            self.process.stdin.write("stop\n")
+            self.process.stdin.flush()
+        except OSError:  # it has just ended by itself
+            pass
+
+    def close(self) -> None:
+        """End SLAM at once and close the window. The 3D viewer stays open until it is closed."""
         self.stopped = True
         if self.process is not None:
             self.process.terminate()
-
-    def close(self) -> None:
-        """Stop SLAM and close the window. The 3D viewer stays open until it is closed."""
-        self._stop()
         self.root.destroy()
+
+
+def open_folder(folder: Path) -> None:
+    """Show a folder in the file manager of the system."""
+    if sys.platform == "win32":
+        os.startfile(folder)
+    else:
+        command = "open" if sys.platform == "darwin" else "xdg-open"
+        subprocess.Popen(
+            [command, str(folder)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL
+        )
 
 
 def _environment() -> dict[str, str]:
@@ -197,6 +356,8 @@ def _environment() -> dict[str, str]:
 
 def main() -> None:
     """Open the start screen."""
+    if tk is None:
+        raise SystemExit(NO_TK)
     root = tk.Tk()
     StartScreen(root)
     root.mainloop()

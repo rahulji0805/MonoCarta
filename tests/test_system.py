@@ -25,7 +25,7 @@ def run(scene, blank=range(0)):
 
 @pytest.mark.parametrize("flat", [False, True], ids=["general", "planar"])
 def test_two_view_accuracy_without_noise(flat):
-    """M1 target: rotation below 0.1 deg, translation direction below 0.5 deg."""
+    """Target: rotation below 0.1 deg, translation direction below 0.5 deg."""
     scene = make_scene(num_points=300, num_frames=90)
     if flat:
         scene = make_scene(num_points=300, num_frames=90, flat_z=0.2)
