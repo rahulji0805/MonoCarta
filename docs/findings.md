@@ -4,6 +4,22 @@ What the numbers in [results.md](results.md) say, written by hand. Clean runs co
 sequences. The robustness study covers only
 `fr1_xyz` and `fr1_desk`, with 5 seeds per condition, and its low light and blur are simulated.
 
+## How the blur is simulated, and its limits
+
+**The blur results below are older than this method.** They used a random direction for every frame
+and averaged gamma-encoded values, and they have not been measured again yet.
+
+Every frame is averaged along a line, in linear light. The line follows the median optical flow
+between consecutive clean frames, which does not depend on either frontend. The first frame uses the
+motion to the second. Below 1 px of motion the last clear direction is kept. The seed does not change
+the blur, so the runs of one condition see the same images.
+
+- There is one direction and one length per frame: no blur that varies with depth or comes from
+  camera rotation. The length is fixed by the level, so a still camera is blurred too.
+- When the camera rolls, opposite motions can cancel out in the median flow, and the direction is
+  then unreliable.
+- Clipped highlights cannot be recovered, so blur around bright areas is only approximate.
+
 ## Original sequences: the learned frontend wins on the long ones
 
 - On `fr2_desk` ALIKED + LightGlue has a third of the ORB error (1.2 against 3.7 cm), and the
