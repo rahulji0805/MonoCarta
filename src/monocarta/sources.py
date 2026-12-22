@@ -71,7 +71,7 @@ class VideoSource:
                         fps,
                     )
                     warned = True
-                yield Frame(index, timestamp, _shrink(image, self.width))
+                yield Frame(index, timestamp, shrink(image, self.width))
                 previous = timestamp
                 index += 1
             if index == 0:
@@ -143,6 +143,12 @@ def make_source(source_config: dict[str, Any]) -> FrameSource:
         return ImageFolderSource(path, fps=source_config["fps"])
     if kind == "tum_rgbd":
         return TumRgbdSource(path)
+    if kind == "webcam":
+        # Imported here because that module needs this one.
+        from monocarta.webcam import WebcamSource
+
+        size = source_config.get("capture_size")
+        return WebcamSource(path, source_config.get("width"), tuple(size) if size else None)
     raise ValueError(f"unknown source type: {kind!r}")
 
 
@@ -160,7 +166,8 @@ def _read_image(path: Path) -> np.ndarray:
     return image
 
 
-def _shrink(image: np.ndarray, width: int | None) -> np.ndarray:
+def shrink(image: np.ndarray, width: int | None) -> np.ndarray:
+    """Reduce an image to this width, keeping the aspect ratio. It is never enlarged."""
     if width is None or width >= image.shape[1]:
         return image
     height = round(image.shape[0] * width / image.shape[1])

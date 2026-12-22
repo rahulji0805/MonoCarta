@@ -62,9 +62,11 @@ def export_results(
     config: dict[str, Any],
     detailed: Cloud | None = None,
     cleanup: CleanupConfig | None = None,
+    dropped_frames: int | None = None,
 ) -> dict[str, Any]:
     """Write map.ply, detailed.ply if given, cleaned copies if asked for, and metadata.json.
 
+    `dropped_frames` counts the images of a live camera that came too fast to be processed.
     Returns the metadata. A cloud without points is not written.
     """
     cleanup = cleanup or CleanupConfig()
@@ -76,6 +78,8 @@ def export_results(
         name: _export_cloud(folder, name, cloud, cleanup) for name, cloud in clouds.items()
     }
     metadata = describe_run(slam, config)
+    if dropped_frames is not None:
+        metadata["frames"]["dropped"] = dropped_frames
     metadata["clouds"] = described
     metadata["cleanup"] = {"enabled": cleanup.enabled, **asdict(cleanup)}
     text = json.dumps(metadata, indent=2, default=str)

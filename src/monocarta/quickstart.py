@@ -42,10 +42,26 @@ def available_examples(repo: Path = REPO) -> dict[str, Path]:
 def config_for_video(path: Path, profile: CameraProfile | None = None) -> dict[str, Any]:
     """A config for a video. Without a profile the camera values are a guess, not a calibration."""
     height, width = _first_image(path).shape[:2]
+    return _config_for_images(
+        {"type": "video", "path": str(path.resolve())}, width, height, profile
+    )
+
+
+def config_for_webcam(
+    device: int | str, width: int, height: int, profile: CameraProfile | None = None
+) -> dict[str, Any]:
+    """The same for a live camera that delivers images of this size."""
+    source = {"type": "webcam", "path": device, "capture_size": [width, height]}
+    return _config_for_images(source, width, height, profile)
+
+
+def _config_for_images(
+    source: dict[str, Any], width: int, height: int, profile: CameraProfile | None
+) -> dict[str, Any]:
     scale = min(1.0, LONG_SIDE / max(width, height))
     new_width = round(width * scale)
-    new_height = round(height * new_width / width)  # rounded the same way as in VideoSource
-    source = {"type": "video", "path": str(path.resolve()), "width": new_width}
+    new_height = round(height * new_width / width)  # rounded as in sources.shrink
+    source = {**source, "width": new_width}
     if profile is not None:
         return use_profile({"source": source}, profile, new_width, new_height)
     return {"source": source, **guessed_camera(new_width, new_height)}

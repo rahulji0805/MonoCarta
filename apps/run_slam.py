@@ -4,6 +4,7 @@ import argparse
 import json
 import logging
 import os
+import signal
 import time
 from pathlib import Path
 from typing import Any
@@ -22,9 +23,10 @@ from monocarta.evaluate import write_tum_trajectory
 from monocarta.export import camera_source, export_results
 from monocarta.profiles import list_profiles, load_profile, use_profile
 from monocarta.profiling import attach_timer
-from monocarta.quickstart import GUESSED_CAMERA, config_for_video
-from monocarta.sources import make_source
+from monocarta.quickstart import GUESSED_CAMERA, config_for_video, config_for_webcam
+from monocarta.sources import FrameSource, make_source
 from monocarta.system import Status, build_slam
+from monocarta.webcam import WebcamSource
 
 
 def parse_arguments() -> argparse.Namespace:
@@ -34,9 +36,19 @@ def parse_arguments() -> argparse.Namespace:
     source.add_argument("--config", help="YAML file, see configs/")
     source.add_argument("--video", type=Path, help="a video; without --camera, a guess is used")
     source.add_argument(
+        "--webcam",
+        metavar="DEVICE",
+        nargs="?",
+        const="0",
+        help="a live camera: its number (default 0) or address. Stop with Ctrl+C",
+    )
+    source.add_argument(
         "--list-cameras", action="store_true", help="show the stored camera profiles and stop"
     )
     parser.add_argument("--camera", metavar="NAME", help="camera profile, see apps/calibrate.py")
+    parser.add_argument(
+        "--webcam-size", metavar="WIDTHxHEIGHT", help="ask the camera for this image size"
+    )
     parser.add_argument("--output", default="runs/latest", help="folder for the results")
     parser.add_argument("--max-frames", type=int, help="stop early")
     parser.add_argument(
@@ -99,10 +111,45 @@ def parse_arguments() -> argparse.Namespace:
     return args
 
 
-def make_config(args: argparse.Namespace) -> dict[str, Any]:
+class StopRequest:
+    """The first Ctrl+C ends the run after the current frame, and everything is still saved.
+    The second one stops the program at once."""
+
+    def __init__(self, source: FrameSource) -> None:
+        self.source = source
+        self.requested = False
+        signal.signal(signal.SIGINT, self._handle)
+
+    def _handle(self, *_: object) -> None:
+        signal.signal(signal.SIGINT, signal.default_int_handler)
+        self.request()
+
+    def request(self) -> None:
+        """End the run after the current frame."""
+        self.requested = True
+        if isinstance(self.source, WebcamSource):
+            self.source.stop()  # it may be waiting for an image
+
+
+def open_webcam(args: argparse.Namespace) -> WebcamSource:
+    """Open the camera first, because its image size is needed for the config."""
+    device = int(args.webcam) if args.webcam.isdecimal() else args.webcam
+    try:
+        size = tuple(int(n) for n in args.webcam_size.split("x")) if args.webcam_size else None
+        if size is not None and len(size) != 2:
+            raise ValueError
+    except ValueError:
+        raise ValueError(f"--webcam-size must look like 1280x720, got {args.webcam_size}") from None
+    return WebcamSource(device, capture_size=size)
+
+
+def make_config(args: argparse.Namespace, webcam: WebcamSource | None) -> dict[str, Any]:
     """The config of the run: from a file or for a video, with the chosen camera and frontend."""
     profile = load_profile(args.camera) if args.camera else None
-    if args.video:
+    if webcam is not None:
+        config = config_for_webcam(webcam.device, *webcam.capture_size, profile)
+        webcam.width = config["source"]["width"]
+    elif args.video:
         config = config_for_video(args.video, profile)
     else:
         config = load_config(args.config)
@@ -125,13 +172,20 @@ def main() -> None:
         return
     logging.basicConfig(level=logging.INFO, format="%(message)s")
 
+    webcam = None
     try:
-        config = make_config(args)
+        webcam = open_webcam(args) if args.webcam is not None else None
+        config = make_config(args, webcam)
     except (OSError, ValueError) as error:
+        if webcam is not None:
+            webcam.stop()
         raise SystemExit(f"error: {error}") from error
     show = args.viewer or args.save_rrd is not None
     cloud = None
-    slam = build_slam(config, keep_images=args.detailed or (show and args.display_cloud))
+    slam = build_slam(
+        config,
+        keep_images=args.detailed or (show and args.display_cloud),
+    )
     if show:
         # Imported here so that Rerun is needed only when it is used.
         from monocarta.viewer import RerunViewer
@@ -141,8 +195,10 @@ def main() -> None:
     timer = attach_timer(slam) if args.profile else None
     times = []
     log = TrackingLog()
-    for frame in make_source(config["source"]):
-        if args.max_frames is not None and frame.index >= args.max_frames:
+    source = webcam or make_source(config["source"])
+    stop = StopRequest(source)
+    for frame in source:
+        if stop.requested or (args.max_frames is not None and frame.index >= args.max_frames):
             break
         result = slam.process(frame)
         times.append(result.milliseconds)
@@ -160,6 +216,7 @@ def main() -> None:
                 f"{np.mean(times[-100:]):6.1f} ms"
             )
 
+    stop.request()  # a webcam would go on otherwise
     trajectory = slam.trajectory()
     output = Path(args.output)
     output.mkdir(parents=True, exist_ok=True)
@@ -169,7 +226,12 @@ def main() -> None:
     total = len(times)
     print(f"final status     {slam.status.value if total else Status.LOST.value}")
     print(f"tracked frames   {len(trajectory.timestamps)}/{total}")
-    print(f"time per frame   {np.mean(times):.1f} ms mean, {np.median(times):.1f} ms median")
+    if times:
+        print(f"time per frame   {np.mean(times):.1f} ms mean, {np.median(times):.1f} ms median")
+    if webcam is not None:
+        print(f"dropped frames   {webcam.dropped} (the camera was faster than the processing)")
+        if webcam.failure:
+            print(f"camera           {webcam.failure}")
     if slam.mapper.ba_times_ms:
         print(f"local BA         {np.mean(slam.mapper.ba_times_ms):.1f} ms per keyframe")
     print(f"loops closed     {len(slam.loop_closer.closed)}")
@@ -191,7 +253,9 @@ def main() -> None:
             viewer.show_detailed(*detailed, radius=0.002)
         print(f"detailed view    {len(detailed[0])} points in {time.perf_counter() - start:.0f} s")
     if args.export:
-        print_export(output, export_results(output, slam, config, detailed, args.cleanup))
+        dropped = None if webcam is None else webcam.dropped
+        metadata = export_results(output, slam, config, detailed, args.cleanup, dropped)
+        print_export(output, metadata)
 
 
 def print_export(folder: Path, metadata: dict[str, Any]) -> None:

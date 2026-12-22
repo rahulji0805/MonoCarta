@@ -13,8 +13,8 @@ setup, and both runs were byte-identical. So the trajectories must stay **identi
 | 2 Tracking diagnostics and viewer | done |
 | 3 Calibration profiles | done |
 | 4 Profiling, background mapping | profiling done; background mapping left out |
-| 5 Webcam | next |
-| 6 Mesh, GUI, docs | open |
+| 5 Webcam | done; a real camera needs a manual check |
+| 6 Mesh, GUI, docs | next |
 
 ## Phase 1: export and clean-up
 
@@ -70,3 +70,15 @@ setup, and both runs were byte-identical. So the trajectories must stay **identi
     `runs/improvements/async_code` (a patch for `system.py` and `map.py`, and its tests).
 - Checked: baseline identical with the profiler; also identical with the background code present but
   switched off, before it was removed.
+
+## Phase 5: webcam
+
+- New: `webcam.py` behind the `FrameSource` protocol; `--webcam [DEVICE]`, `--webcam-size`.
+- Decisions
+  - A second thread reads the camera and keeps only the newest image. Drops are counted, printed and
+    written to `metadata.json`.
+  - `Frame.index` counts processed images, because the motion model expects steps of one.
+  - The first Ctrl+C ends the run after the current frame and saves everything, also for videos. The
+    second one stops at once.
+- Checked: baseline identical; tests with a fake capture device, including Ctrl+C with export and an
+  unplugged camera. No real camera was opened. Needs manual check: a real webcam.
