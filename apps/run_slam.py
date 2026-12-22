@@ -55,7 +55,8 @@ def main() -> None:
             if cloud is not None and result.is_keyframe:
                 cloud.add_keyframe(slam.map, slam.reference)
             points = cloud.points(slam.map) if cloud is not None else None
-            viewer.show(result, slam.map, frame.image, points)
+            path = slam.trajectory().centers_w if result.is_keyframe else None
+            viewer.show(result, slam.map, frame.image, points, path)
         if frame.index % 100 == 0:
             print(
                 f"frame {frame.index:5d}  {result.status.value:12s}  "

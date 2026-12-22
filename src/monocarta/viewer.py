@@ -77,8 +77,13 @@ class RerunViewer:
         slam_map: SlamMap,
         image: np.ndarray,
         display_cloud: tuple[np.ndarray, np.ndarray] | None = None,
+        corrected_path: np.ndarray | None = None,
     ) -> None:
-        """Log one processed frame. `image` is BGR."""
+        """Log one processed frame. `image` is BGR.
+
+        Mapping and loop closure also move past poses. `corrected_path` holds all camera
+        centres (N, 3) up to this frame, and replaces the line drawn so far.
+        """
         if slam_map is not self.shown_map:  # the first map, or a new one after a failed start
             self.shown_map = slam_map
             self.keyframe_updates = 0
@@ -101,7 +106,10 @@ class RerunViewer:
             rr.log("map/world/camera", rr.Clear(recursive=True))
             return
         T_wc = invert_pose(frame.T_cw)
-        self.path.append(T_wc[:3, 3])
+        if corrected_path is not None:
+            self.path = list(corrected_path)
+        else:
+            self.path.append(T_wc[:3, 3])
         self._show_path()
         self._show_frustum("map/world/camera", T_wc, 0.15, CURRENT)
         targets = slam_map.positions[frame.point_ids[frame.tracked]][::6]
