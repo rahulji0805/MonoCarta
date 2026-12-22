@@ -26,6 +26,7 @@ MAPPED = (0x7A, 0xE0, 0x6A)
 UNMAPPED = (0x3C, 0x9A, 0xFF)
 TEXT = (0xD8, 0xD8, 0xD8)
 NEAR = 0.05
+GIF_SECONDS = 12
 
 
 @dataclass(frozen=True)
@@ -258,13 +259,13 @@ class VideoWriter:
             raise RuntimeError("ffmpeg failed")
 
 
-def export_gif(video: Path, gif: Path, seconds: float = 12, width: int = 640) -> None:
+def export_gif(video: Path, gif: Path, seconds: float = GIF_SECONDS, width: int = 560) -> None:
     """Make a README-sized GIF by speeding up the whole video to the given length."""
     probe = ["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0"]
     duration = float(subprocess.run([*probe, video], capture_output=True, check=True).stdout)
     filters = (
-        f"setpts=PTS*{min(seconds / duration, 1.0):.5f},fps=10,scale={width}:-1:flags=lanczos,"
-        "split[a][b];[a]palettegen=max_colors=96[p];[b][p]paletteuse=dither=bayer:bayer_scale=4"
+        f"setpts=PTS*{min(seconds / duration, 1.0):.5f},fps=8,scale={width}:-1:flags=lanczos,"
+        "split[a][b];[a]palettegen=max_colors=64[p];[b][p]paletteuse=dither=none:diff_mode=rectangle"
     )
     subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", video, "-vf", filters, gif], check=True)
 

@@ -12,7 +12,7 @@ import numpy as np
 from monocarta.config import load_config
 from monocarta.display import DisplayCloud, fit_floor
 from monocarta.geometry import invert_pose, transform_points
-from monocarta.recorder import SceneRenderer, Snapshot, VideoWriter, export_gif
+from monocarta.recorder import GIF_SECONDS, SceneRenderer, Snapshot, VideoWriter, export_gif
 from monocarta.sources import make_source
 from monocarta.system import FrameResult, Slam, build_slam
 
@@ -56,7 +56,12 @@ def main() -> None:
     output.mkdir(parents=True, exist_ok=True)
     fps = 1 / np.median(np.diff(timestamps))
     slowdown = np.mean([s.milliseconds for s in snapshots]) * fps / 1000
-    note = f"playback at camera speed (1.0x); processing took {slowdown:.1f}x as long"
+    seconds = len(snapshots) / fps + FINAL_ORBIT_SECONDS
+    gif_speed = max(seconds / GIF_SECONDS, 1.0)
+    note = (
+        f"playback: MP4 at camera speed, GIF at {gif_speed:.1f}x; "
+        f"processing took {slowdown:.1f}x as long as the recording"
+    )
     writer = VideoWriter(output / "demo.mp4", SIZE, fps)
     for index, snapshot in enumerate(snapshots):
         writer.write(renderer.draw(snapshot, orbit_angle(index / fps), note))
