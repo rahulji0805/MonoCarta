@@ -101,6 +101,8 @@ def execute(run: Run) -> None:
     config["mapper"] = {"enable_ba": run.variant != "no_ba"}
     config["loop"] = {"enabled": run.variant == "full"}
 
+    # Read first, so that a bad file fails before the long part.
+    reference = read_tum_trajectory(REPO / "data" / folder / "groundtruth.txt")
     source = make_source(config["source"])
     if run.effect != "clean":
         source = DegradedSource(source, run.effect, run.level, run.seed)
@@ -129,7 +131,6 @@ def execute(run: Run) -> None:
     }
     # Without a map there is no trajectory to align; the run then counts as failed.
     if len(trajectory.timestamps) >= 30:
-        reference = read_tum_trajectory(REPO / "data" / folder / "groundtruth.txt")
         result = evaluate_trajectory(reference, trajectory)
         record["ate"] = result.ate_rmse
         if result.rpe.pairs_used:

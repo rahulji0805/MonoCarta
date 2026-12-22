@@ -88,6 +88,9 @@ def read_tum_trajectory(path: str | Path) -> Trajectory:
     if not rows:
         raise ValueError(f"{path}: no poses found")
     data = np.array(rows)
+    # Some official TUM files repeat a timestamp with a nearly equal pose: keep the first.
+    is_repeat = np.diff(data[:, 0], prepend=-np.inf) == 0
+    data = data[~is_repeat]
     poses_wc = make_pose(quaternions_to_rotations(data[:, 4:8]), data[:, 1:4])
     return Trajectory(data[:, 0], invert_pose(poses_wc), np.array(lost))
 

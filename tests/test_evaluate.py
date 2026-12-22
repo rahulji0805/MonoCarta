@@ -228,3 +228,19 @@ def test_eval_app_prints_a_report(tmp_path):
     )
     assert "81/90 (90.0%)" in run.stdout
     assert "ATE RMSE" in run.stdout
+
+
+def test_reader_keeps_the_first_of_repeated_timestamps(tmp_path):
+    """The official fr2_desk and fr2_xyz ground truth files contain such lines."""
+    file = tmp_path / "t.txt"
+    file.write_text("1.0 1 0 0 0 0 0 1\n2.0 2 0 0 0 0 0 1\n2.0 3 0 0 0 0 0 1\n4.0 4 0 0 0 0 0 1\n")
+    trajectory = read_tum_trajectory(file)
+    np.testing.assert_allclose(trajectory.timestamps, [1, 2, 4])
+    np.testing.assert_allclose(trajectory.centers_w[:, 0], [1, 2, 4])
+
+
+def test_reader_rejects_time_going_backwards(tmp_path):
+    file = tmp_path / "t.txt"
+    file.write_text("2.0 1 0 0 0 0 0 1\n1.0 2 0 0 0 0 0 1\n")
+    with pytest.raises(ValueError, match="increasing"):
+        read_tum_trajectory(file)
