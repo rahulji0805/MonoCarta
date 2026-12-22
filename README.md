@@ -1,20 +1,275 @@
 # Monocarta
 
-*One camera in, a 3D map out.*
+**One camera in, a 3D map out.**
 
-Monocular visual SLAM in Python, with one C++/CUDA extension for descriptor matching. The input
-is a video from one ordinary camera; the output is the camera's path and a 3D point map.
+![A phone video of a desk becomes a 3D map](docs/images/demo.gif)
+
+*A phone video of my desk with the ALIKED + LightGlue frontend. The GIF plays at 2.4x camera speed;
+processing took 2.3x as long as the recording. The last part shows the detailed view, which is
+computed after the last frame. Nothing in the map is edited by hand.*
+
+Monocarta takes a video from one ordinary camera, such as a phone, and works out two things at the
+same time: **where the camera was** in every frame, and **what the place looks like in 3D**. This is
+called monocular visual SLAM (Simultaneous Localization and Mapping). It needs no depth sensor, no
+GPS and no markers.
+
+- **Easy to start:** one command opens a window; choose a video and press Start
+- **Live 3D view** that you can turn, zoom and scrub through time
+- **Two frontends:** classic ORB features on the CPU, or learned ALIKED + LightGlue on the GPU
+- **Written to be read:** tracking, mapping, bundle adjustment and loop closure are implemented
+  here in short Python functions
+- **Measured, not claimed:** every number comes from a benchmark that one command repeats
+
+**Contents:** [Install](#install) · [Use](#use) · [How it works](#how-it-works) ·
+[Project layout](#project-layout) · [Results](#results) · [Limitations](#limitations) ·
+[Troubleshooting](#troubleshooting) · [Related work](#related-work)
+
+## Install
+
+| | ORB | 3D viewer | Learned features and detailed view |
+|---|---|---|---|
+| Linux (x86-64) | yes | yes | yes, with an NVIDIA GPU |
+| Windows 10/11 (x86-64) | yes | yes | yes, with an NVIDIA GPU |
+| macOS 15+, Apple Silicon | yes | yes | runs on the CPU only, slowly |
+| macOS 15+, Intel | yes | no | no |
+
+Monocarta was developed and tested on Linux. The Windows and macOS steps follow from the packages
+that exist for these systems, but **have not been tried on real machines yet**. The GPU features need
+about 6 GB of disk space and a recent NVIDIA driver.
+
+[uv](https://docs.astral.sh/uv/) installs the right Python version and all packages into the project
+folder. Nothing else on the computer changes.
+
+### Windows
+
+In PowerShell:
+
+```powershell
+winget install --id Git.Git -e
+powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 | iex"
+```
+
+Close PowerShell and open it again, so that it finds the new programs. Then:
+
+```powershell
+git clone REPOSITORY_URL monocarta
+cd monocarta
+uv sync --extra viewer        # without an NVIDIA GPU
+uv sync --all-extras          # with an NVIDIA GPU
+uv run monocarta
+```
+
+Run only one of the two `uv sync` lines. The scripts in `scripts/*.sh` need Git Bash, which comes
+with Git.
+
+### macOS
+
+In Terminal. The first command asks to install Apple's developer tools, which contain Git:
+
+```bash
+xcode-select --install
+curl -LsSf https://astral.sh/uv/install.sh | sh
+```
+
+Open a new Terminal window. Then, on Apple Silicon:
+
+```bash
+git clone REPOSITORY_URL monocarta
+cd monocarta
+uv sync --extra viewer
+uv run monocarta
+```
+
+On an Intel Mac there is no package for the viewer. Use plain `uv sync` and the
+[command line](#command-line) without `--viewer`.
+
+### Linux
+
+Install Git with your package manager, then:
+
+```bash
+curl -LsSf https://astral.sh/uv/install.sh | sh
+git clone REPOSITORY_URL monocarta
+cd monocarta
+uv sync --extra viewer        # without an NVIDIA GPU
+uv sync --all-extras          # with an NVIDIA GPU
+uv run monocarta
+```
+
+### Optional parts
+
+- **Recording videos** needs `ffmpeg`: `winget install Gyan.FFmpeg`, `brew install ffmpeg`, or your
+  Linux package manager.
+- **The CUDA matcher** speeds up ORB a little and needs the CUDA toolkit: [cpp/README.md](cpp/README.md).
+- **Docker:** `docker build -t monocarta .` makes a CPU image; its use is described in the
+  [Dockerfile](Dockerfile).
+
+## Use
+
+```bash
+uv run monocarta
+```
+
+1. Choose an example, or press **Open video...** for your own.
+2. Press **Start**. The 3D window opens, and the map grows while the video is processed.
+3. With an NVIDIA GPU, wait after the last frame: a detailed colored cloud replaces the points. For
+   a 22 second video this took about 20 seconds.
+
+| Mouse in the 3D window | Effect |
+|---|---|
+| Left-drag | Turn around the scene |
+| Right-drag | Move sideways |
+| Scroll | Zoom |
+
+Examples appear once their data is there. For instance, `scripts/download_tum.sh fr1_desk` downloads
+a sequence of the TUM RGB-D benchmark.
+
+### Recording a good video
+
+- Walk slowly **around** the scene and end where you began. Do not only turn on the spot: without
+  sideways motion there is no depth.
+- Use good light and a scene with texture, such as books, posters or a keyboard.
+- Lock focus, exposure and zoom, and turn off video stabilization.
+
+A video without a calibration gets a guessed camera, so its map may be a little bent. For a better
+map, calibrate with a chessboard video at the same zoom, and put the result in a copy of
+[configs/phone_desk.yaml](configs/phone_desk.yaml). Tilt the board well in all directions: a low RMS
+error alone does not prove a good calibration.
+
+### Command line
+
+Everything can also be run with a config file. Put `uv run python` before each command:
+
+| Task | Command |
+|---|---|
+| Run with the live viewer | `apps/run_slam.py --config configs/tum_fr1_desk.yaml --viewer --display-cloud` |
+| End with the detailed view | `apps/run_slam.py --config configs/tum_fr1_desk.yaml --viewer --detailed` |
+| Choose learned features | `apps/run_slam.py --config configs/tum_fr1_desk.yaml --frontend aliked_lightglue` |
+| Record an MP4 and a GIF | `apps/record_demo.py --config configs/tum_fr1_desk.yaml` |
+| Calibrate a camera | `apps/calibrate.py board.mp4 --corners 9x6` |
+| Evaluate a trajectory | `apps/eval_traj.py GROUNDTRUTH.txt ESTIMATE.txt` |
+| Repeat the whole benchmark | `scripts/benchmark.py` (needs `--all-extras`; takes hours) |
+
+Trajectories are saved in the TUM format, `timestamp tx ty tz qx qy qz qw`, camera-to-world. Frames
+without a pose are written as `# LOST <timestamp>`.
+
+## How it works
+
+The idea in five steps:
+
+1. **Find** points that are easy to recognize in each image.
+2. **Match** them with points seen before.
+3. **Locate** the camera from those matches.
+4. **Extend and refine** the map from the new viewpoint.
+5. **Recognize** a place seen earlier, and remove the error that has built up since.
+
+```mermaid
+flowchart LR
+    S[Frame source<br/>video, images, TUM] --> F[Feature extractor<br/>ORB or ALIKED]
+    F --> I[Two-view<br/>initializer]
+    F --> T[Tracker<br/>PnP + pose refinement]
+    I --> M[(Map<br/>keyframes, points)]
+    M <--> T
+    T -->|new keyframe| L[Local mapper<br/>triangulate, fuse, cull, BA]
+    L <--> M
+    L --> C[Loop closer<br/>retrieve, verify,<br/>Sim3 pose graph]
+    C --> M
+    M --> O[Viewer, recorder,<br/>trajectory]
+    M -->|after the last frame| D[Detailed view<br/>plane-sweep stereo]
+```
+
+### 1. Features and matching
+
+A feature is a small image spot plus a descriptor, a list of numbers that describes how it looks.
+**ORB** finds corners at 8 image sizes and describes each with 256 bits. Plain ORB crowds its points
+on a few objects, so only the strongest per grid cell are kept. **ALIKED** is a small neural network
+that does the same job, and **LightGlue** is a second network that matches two whole images.
+
+Two descriptors match if they are each other's nearest neighbour and clearly closer than the second
+best. Where the camera motion is known, a match must also lie near its epipolar line.
+
+### 2. Starting the map
+
+One image has no depth, so the first map comes from two. The matches between them give the motion,
+through an essential matrix or, for flat scenes, a homography. The program refines each possible
+motion and takes the best. If two different motions explain the images almost equally well, or if the
+camera has not moved enough, it waits for a better frame.
+
+One camera cannot tell a small room nearby from a large one far away. The first map is therefore
+scaled so that its median depth is 1, and all lengths are in that unit.
+
+### 3. Tracking
+
+For each new frame, the tracker assumes that the camera keeps moving as before and predicts its pose.
+It projects the map points into the image, looks for them near those places, and computes the pose
+from the 2D-3D matches: PnP with RANSAC finds it, and Gauss-Newton refines it. The refinement
+minimizes the **reprojection error**, the distance in pixels between where a point should appear and
+where it was seen.
+
+If this fails, the frame is reported as **LOST**, and the next frames are compared with known
+keyframes until the place is recognized. A pose is never invented.
+
+### 4. Mapping
+
+When too few of the known points are still visible, or after 20 frames, the frame becomes a
+**keyframe**. Then the mapper
+
+- triangulates new points with neighbouring keyframes, and rejects those with an uncertain depth,
+- merges points that exist twice, and removes points that are rarely found again,
+- runs **local bundle adjustment**, which moves the recent poses and their points together until the
+  total reprojection error is smallest.
+
+Bundle adjustment has thousands of unknowns, but each point depends only on the cameras that see it.
+The Schur complement uses this to eliminate all points first, which leaves a small system with 6
+unknowns per camera. A Huber loss limits the influence of wrong matches. The tests compare the
+solver with an independent one from SciPy.
+
+### 5. Closing loops
+
+Small errors add up, so after a long walk the map no longer meets its own beginning. For each
+keyframe, the loop closer looks for old keyframes with similar descriptors, and accepts one only if
+the geometry agrees and two keyframes in a row find the same place. It then measures how much
+position, rotation *and scale* have drifted, and spreads the correction over all keyframes with a
+pose graph of Sim(3) transforms.
+
+### 6. The detailed view
+
+The map used for tracking holds only a few thousand points. After the last frame the camera poses are
+known, so depth can be estimated for almost every pixel. **Plane-sweep stereo** tries 64 depths per
+pixel, and keeps the one at which neighbouring keyframes look most alike. Depths that fewer than 3
+other views confirm are dropped, which leaves plain surfaces empty instead of filling them with
+guesses. This view is for looking only: it never feeds back into tracking or the benchmark.
+
+### Conventions
+
+- `T_cw` maps world to camera coordinates: `X_cam = R_cw * X_world + t_cw`. Names always state the
+  direction.
+- Geometry uses `float64`, and docstrings state array shapes such as `(N, 3)`.
+- Random choices have a fixed, configurable seed, so runs are repeatable.
+
+## Project layout
+
+| Path | Content |
+|---|---|
+| `src/monocarta/system.py` | Connects all parts; the best place to start reading |
+| `features.py`, `learned.py`, `matching.py` | ORB, ALIKED + LightGlue, matching |
+| `initializer.py`, `tracker.py`, `mapper.py`, `loop.py` | The steps described above |
+| `optimizer.py`, `geometry.py`, `camera.py` | Bundle adjustment, PnP, triangulation, lens model |
+| `map.py` | Points, keyframes, and which keyframe sees which point |
+| `sources.py`, `config.py`, `calibration.py` | Videos and datasets, settings, chessboard calibration |
+| `app.py`, `quickstart.py`, `viewer.py` | Start screen and live 3D window |
+| `dense.py`, `display.py`, `recorder.py` | Detailed view, denser points, video export |
+| `evaluate.py`, `degrade.py` | ATE and RPE, simulated low light and blur |
+| `apps/` | Command-line programs |
+| `cpp/` | CUDA matcher in C++, with a Python interface |
+| `configs/` | One file per video or dataset |
+| `scripts/` | Dataset download, benchmark, report |
+| `tests/` | Unit tests, many on a synthetic scene with known answers |
+
+## Results
 
 **Research question:** under low light and motion blur, how much accuracy do learned features
 (ALIKED + LightGlue) gain over ORB, and what do they cost in speed?
-
-![Demo: the map of a desk grows while the video plays](docs/images/demo.gif)
-
-*A phone video of my desk with the ALIKED + LightGlue frontend, played at 2.5x camera speed;
-processing took 2.6x as long as the recording. The path closes a loop where the walk began. The
-denser points are the "display cloud", which is for viewing only.*
-
-## Results
 
 **Short answer: it depends on the condition.** On the three long sequences, with the original
 images, ALIKED + LightGlue is more accurate than ORB and also faster, but it needs a GPU. In
@@ -51,95 +306,29 @@ Measured on a Ryzen 7 7435HS with an RTX 4060 Laptop GPU. All of these are slowe
 All tables and plots are in [docs/results.md](docs/results.md). Why the learned frontend fails
 under blur, as far as we know, is in [docs/findings.md](docs/findings.md).
 
-## Install
-
-Needs [uv](https://docs.astral.sh/uv/), which also installs Python 3.12.
-
-```bash
-uv sync --extra viewer       # ORB frontend and live viewer, runs on the CPU
-uv sync --all-extras         # also ALIKED + LightGlue (PyTorch; an NVIDIA GPU is advised)
-```
-
-The CUDA matcher is optional and built separately, see [cpp/README.md](cpp/README.md).
-Recording a demo needs `ffmpeg`.
-
-## Run
-
-```bash
-uv run monocarta
-```
-
-Choose an example or your own video and press Start; the 3D map opens and grows while the video
-is processed. With an NVIDIA GPU a detailed colored cloud replaces the points at the end, which takes
-about 20 seconds more. A video without a calibration gets a guessed camera, so its map may be bent. An
-example appears once its data is downloaded, for instance with `scripts/download_tum.sh fr1_desk`.
-
-The same from the command line, with a config file:
-
-```bash
-scripts/download_tum.sh fr1_desk
-uv run python apps/run_slam.py --config configs/tum_fr1_desk.yaml --viewer --display-cloud
-```
-
-| Task | Command (after `uv run python`) |
-|---|---|
-| Use learned features | `apps/run_slam.py --config configs/tum_fr1_desk.yaml --frontend aliked_lightglue` |
-| Show a detailed cloud at the end | `apps/run_slam.py --config configs/phone_desk.yaml --viewer --detailed` |
-| Evaluate a trajectory | `apps/eval_traj.py GROUNDTRUTH.txt ESTIMATE.txt` |
-| Record an MP4 and a GIF | `apps/record_demo.py --config configs/tum_fr1_desk.yaml` |
-| Calibrate a phone from a chessboard video | `apps/calibrate.py board.mp4` |
-| Regenerate all results | `scripts/benchmark.py` (needs `--extra learned`; takes hours) |
-
-Trajectories use the TUM format: `timestamp tx ty tz qx qy qz qw`, camera-to-world. Frames
-without a pose are written as `# LOST <timestamp>`.
-
-To use your own video, start from [configs/phone_desk.yaml](configs/phone_desk.yaml) and calibrate
-the camera with the same zoom. Tilt the chessboard well in all directions: a low RMS error alone
-does not prove a good calibration. Lock focus, exposure and zoom, and turn off stabilization.
-
-## How it works
-
-```mermaid
-flowchart LR
-    S[Frame source<br/>video, images, TUM] --> F[Feature extractor<br/>ORB or ALIKED]
-    F --> I[Two-view<br/>initializer]
-    F --> T[Tracker<br/>PnP + pose refinement]
-    I --> M[(Map<br/>keyframes, points)]
-    M <--> T
-    T -->|new keyframe| L[Local mapper<br/>triangulate, fuse, cull, BA]
-    L <--> M
-    L --> C[Loop closer<br/>retrieve, verify,<br/>Sim3 pose graph]
-    C --> M
-    M --> O[Viewer, recorder,<br/>trajectory]
-```
-
-- **Initialization** keeps a reference frame and retries until there is enough parallax. It
-  tests poses from both the essential matrix and a homography, so flat scenes work too.
-- **Tracking** predicts the pose with constant velocity, searches for map points near their
-  projections, and solves PnP. A lost camera is reported as LOST and relocalized against
-  known keyframes; poses are never invented.
-- **Mapping** triangulates new points, rejects those with uncertain depth, and runs local bundle
-  adjustment: Levenberg-Marquardt with a Schur complement, checked against SciPy in the tests.
-- **Loop closure** finds candidates by descriptor voting, verifies them with PnP, measures the
-  scale drift, and spreads the correction with a Sim(3) pose graph.
-- **Frontends** are chosen in the config. The tracker does not know which one is in use.
-
-Everything runs in one thread, one frame at a time.
-
 ## Limitations
 
 - The scale of the map is arbitrary, as with any single camera without other sensors.
-- It needs sideways motion to start, and it can lose tracking on plain surfaces or fast turns.
-- Frames that become keyframes take much longer than the others, because mapping blocks
-  tracking.
-- The map is a sparse point cloud. The denser "display cloud" and the detailed view (plane-sweep
-  stereo on the finished map) are for viewing only: they never feed tracking and are not part of
-  any benchmark. Plain surfaces such as walls stay empty in them.
-- The camera must be calibrated, and moving objects are not modelled.
-- Low light and motion blur in the study are simulated on TUM sequences, so they only
-  approximate real recordings.
+- It needs sideways motion to start, and can lose tracking on plain surfaces or fast turns.
+- It reads recorded videos, not a live camera. Mapping and tracking share one thread, so frames that
+  become keyframes take much longer than the others.
+- Plain or shiny surfaces, such as walls and screens, stay empty in the detailed view.
+- Moving objects are not modelled.
+- The low light and motion blur of the study are simulated, so they only approximate real recordings.
 
-Future work: IMU or stereo input, surface reconstruction, and mapping in a separate process.
+Future work: a live camera, mapping in a separate process, IMU or stereo input, and surfaces instead
+of points.
+
+## Troubleshooting
+
+| Problem | What to do |
+|---|---|
+| `uv` is not found after installing | Open a new terminal |
+| "looking for a start" does not end | The video needs sideways motion and texture near its beginning |
+| The status says "lost" | Go back to a place seen before, walk more slowly, use more light |
+| The map looks bent | Calibrate the camera; do not change the zoom between recordings |
+| The detailed view does not appear | It needs `uv sync --all-extras` and an NVIDIA GPU. Check with `uv run python -c "import torch; print(torch.cuda.is_available())"` |
+| The first run with learned features is slow to start | It downloads the network weights once |
 
 ## Related work
 
@@ -168,10 +357,10 @@ Methods used: ALIKED (Zhao et al., 2023), [LightGlue](https://github.com/cvg/Lig
 ```bash
 uv run pytest
 uv run ruff check . && uv run ruff format --check .
-docker build -t monocarta .  # CPU image, usage in the Dockerfile
 ```
 
-The plan and the acceptance targets are in [MONOCARTA_SPEC.md](MONOCARTA_SPEC.md).
+GitHub Actions runs both on Linux, Windows and macOS. The original plan with its acceptance targets
+is in [MONOCARTA_SPEC.md](MONOCARTA_SPEC.md).
 
 ## License
 
