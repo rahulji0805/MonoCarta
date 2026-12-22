@@ -190,12 +190,11 @@ def test_rpe_without_usable_pairs_is_nan_not_zero():
     assert result.pairs_used == 0
 
 
-# --- End to end. These need umeyama_sim3 ---
+# --- End to end ---
 
 
-@pytest.mark.me
-def test_m0_acceptance_scaled_rotated_ground_truth():
-    """M0 target: ATE below 1e-6 against a scaled, rotated copy."""
+def test_scaled_rotated_ground_truth():
+    """Target: ATE below 1e-6 against a scaled, rotated copy."""
     ref = make_trajectory()
     R = Rotation.from_euler("xyz", [30, -80, 145], degrees=True).as_matrix()
     est = transform_world(ref, Sim3(0.37, R, np.array([4.0, -5.0, 6.0])))
@@ -207,7 +206,6 @@ def test_m0_acceptance_scaled_rotated_ground_truth():
     assert result.tracked_percent == 100.0
 
 
-@pytest.mark.me
 def test_evaluation_reports_lost_frames():
     ref = make_trajectory()
     result = evaluate_trajectory(ref, drop_frames(ref, 40, 49))
@@ -216,7 +214,6 @@ def test_evaluation_reports_lost_frames():
     assert result.rpe.pairs_skipped_lost > 0
 
 
-@pytest.mark.me
 def test_eval_app_prints_a_report(tmp_path):
     write_tum_trajectory(tmp_path / "gt.txt", make_trajectory())
     write_tum_trajectory(tmp_path / "est.txt", drop_frames(make_trajectory(), 40, 49))

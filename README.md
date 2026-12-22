@@ -160,7 +160,8 @@ ATE is the median of 5 runs, over tracked frames only, so read it with the share
 | `fr3_office` | 5.7 | 6.2 | 13.6 |
 
 Measured on a Ryzen 7 7435HS with an RTX 4060 Laptop GPU. All of these are slower than the
-30 frames per second of the camera. For 1500 descriptors the CUDA matcher takes 0.31 ms, against
+30 frames per second of the camera. The table was measured before loop retrieval was made faster, so
+ORB now needs less time than it shows; see [docs/profiling.md](docs/profiling.md). For 1500 descriptors the CUDA matcher takes 0.31 ms, against
 2.49 ms for OpenCV on the CPU and 0.64 ms for OpenCV CUDA, copies included.
 
 All tables and plots are in [docs/results.md](docs/results.md), and what they show is discussed in
@@ -395,12 +396,11 @@ MonoCarta/
 ├── configs/                one settings file per video or dataset
 ├── scripts/                dataset download, benchmark, report
 ├── tests/                  unit tests, many on a synthetic scene
-├── docs/                   results, findings, profiling, images
+├── docs/                   design, results, findings, profiling, images
 ├── .github/workflows/      automatic tests on GitHub
 ├── Dockerfile              CPU image
 ├── pyproject.toml          packages and tool settings
-├── uv.lock                 exact package versions
-└── MONOCARTA_SPEC.md       original plan and acceptance targets
+└── uv.lock                 exact package versions
 ```
 
 Two folders appear only on your computer and are not in Git: `data/` for videos and datasets, and
@@ -414,6 +414,8 @@ Two folders appear only on your computer and are not in Git: `data/` for videos 
   take much longer than the others, and a live camera loses images meanwhile. Fast motion is
   therefore more likely to fail live than with a recorded video. Mapping in the background was tried
   and [left out](docs/profiling.md): it was faster, but missed loops with ORB.
+- When a long recording closes a loop, the whole map is adjusted at once. With ORB on `fr3_office`
+  that frame takes about 10 seconds.
 - A guessed camera gives a bent map. How much depends on the camera.
 - The mesh has holes where the detailed cloud has too few points, and it has no texture images.
 - Plain or shiny surfaces, such as walls and screens, stay empty in the detailed view.
@@ -468,8 +470,8 @@ uv run pytest
 uv run ruff check . && uv run ruff format --check .
 ```
 
-GitHub Actions runs both on Linux, Windows and macOS. The original plan with its acceptance targets
-is in [MONOCARTA_SPEC.md](MONOCARTA_SPEC.md).
+GitHub Actions runs both on Linux, Windows and macOS. The architecture, the rules and
+the targets, met or not, are in [docs/design.md](docs/design.md).
 
 ## License
 

@@ -15,8 +15,11 @@ dist/
 .pytest_cache/
 .ruff_cache/
 
-# Locally built tools (OpenCV with CUDA, used only by the M7 comparison)
+# Locally built tools (OpenCV with CUDA, used only to compare the CUDA matcher)
 /third_party/
 
 # Compiled CUDA extension
 /src/monocarta/_cuda_matcher*.so
+
+# Editor settings
+/.vscode/

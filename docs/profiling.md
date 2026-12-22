@@ -1,5 +1,7 @@
 # Where the time goes
 
+The first two parts were measured before loop closure was made faster. The last part shows the change.
+
 Measured with `apps/run_slam.py --profile`, which is off by default. It prints a table and writes
 `profile.json`. Times are wall-clock, and a stage includes the indented stages below it.
 
@@ -58,3 +60,49 @@ better in speed, tracked share and ATE together, and it is not:
 
 With ALIKED + LightGlue accuracy was about the same at 2 times the speed. Three seeds on two
 sequences are too few to base an exception on, but this is the place to continue.
+
+## Loop closure: the long pause and the retrieval
+
+On `fr3_office` with ORB, one frame took 14.8 s: frame 2272, where the loop is closed. The next
+slowest took 0.7 s. Traced before anything was changed, seed 0:
+
+| Part of loop closure | in the slowest frame | in the whole run |
+|---|---|---|
+| Retrieval | 0.26 s | 90.7 s |
+| Verification | 0.02 s | 0.1 s |
+| Pose graph | 2.44 s | 2.4 s |
+| Fusion of duplicates | 0.42 s | 0.4 s |
+| Global bundle adjustment | 11.01 s | 11.0 s |
+
+So the pause and the total time have different causes.
+
+**Retrieval** compared all descriptors by unpacking their bits again for every keyframe. Tried on 60
+sets of 700 real descriptors, all with identical votes:
+
+| Method | ms per keyframe |
+|---|---|
+| Before | 5.63 |
+| Unpacked descriptors kept in memory (0.7 MB per keyframe) | 1.26 |
+| OpenCV's integer Hamming distance, chosen | 0.53 |
+
+It needs no cache. The CUDA matcher was not used: retrieval is now below 10% of the run, so even a
+free one would gain little.
+
+**Global bundle adjustment** spent most of its time in one sparse matrix product. Its rows are now
+computed by up to 8 threads. SciPy's block format was equally fast, but rounds differently, so it was
+rejected. The adjustment gives the same result to the last bit (379 keyframes, 19 228 points).
+
+One full run each, one at a time, mains power, profile `max-power`:
+
+| Sequence, frontend | | Whole run | Frames per second | Retrieval | Global BA | Slowest frame |
+|---|---|---|---|---|---|---|
+| `fr3_office`, ORB | before | 364.8 s | 7.1 | 90.7 s | 11.0 s | 14.8 s |
+| | after | 304.4 s | 8.5 | 29.2 s | 6.6 s | 10.3 s |
+| `fr1_desk`, ORB | before | 59.2 s | 10.4 | 5.6 s | - | 0.37 s |
+| | after | 51.4 s | 11.9 | 1.8 s | - | 0.30 s |
+| `fr3_office`, ALIKED + LightGlue | before | 178.7 s | 14.5 | 15.5 s | 1.8 s | 3.7 s |
+| | after | 179.0 s | 14.4 | 15.6 s | 1.2 s | 3.1 s |
+
+The trajectories before and after are identical files in all three cases, so ATE, tracked share and
+loops did not change. A pause of about 10 s remains when a long ORB map closes a loop. What is left
+is spread over many steps; fewer iterations would shorten it, but change the results.
