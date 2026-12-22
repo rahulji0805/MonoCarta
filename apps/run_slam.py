@@ -114,6 +114,11 @@ def parse_arguments() -> argparse.Namespace:
         )
     except ValueError as error:
         parser.error(str(error))
+    # Checked now, because the detailed view would otherwise fail only after the last frame.
+    if (args.viewer or args.save_rrd) and find_spec("rerun") is None:
+        parser.error("the 3D view needs Rerun: uv sync --inexact --extra viewer")
+    if args.detailed and find_spec("torch") is None:
+        parser.error("--detailed needs PyTorch: uv sync --inexact --extra learned")
     if args.mesh:
         if not (args.detailed and args.export):
             parser.error("--mesh is made from the detailed cloud: add --detailed --export")
