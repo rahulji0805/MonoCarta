@@ -51,15 +51,15 @@ def report_lines(folder, records):
 def test_every_planned_run_has_its_own_file():
     runs = plan_runs(list(SEQUENCES))
     names = [r.path.name for r in runs]
-    assert len(runs) == len(set(runs)) == len(set(names)) == 305
+    assert len(runs) == len(set(runs)) == len(set(names)) == 225
     assert sum(name.endswith("-n1024.json") for name in names) == 30
 
 
 def test_only_another_budget_changes_the_file_name():
     assert Run("fr1_xyz").path.name == "fr1_xyz-orb-full-clean-0-0.json"
     assert Run("fr1_xyz", num_features=1500) == Run("fr1_xyz")
-    learned = Run("fr1_desk", "aliked_lightglue", effect="blur", level=3, seed=4, num_features=1024)
-    assert learned.path.name == "fr1_desk-aliked_lightglue-full-blur-3-4.json"
+    learned = Run("fr1_desk", "aliked_lightglue", effect="dark", level=3, seed=4, num_features=1024)
+    assert learned.path.name == "fr1_desk-aliked_lightglue-full-dark-3-4.json"
     cuda = Run("fr2_xyz", timing=True, cuda=True)
     assert cuda.path.name == "fr2_xyz-orb-full-clean-0-0-timing-cuda.json"
     small = Run("fr1_xyz", seed=2, num_features=1024)

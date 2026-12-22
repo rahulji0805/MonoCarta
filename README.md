@@ -124,18 +124,16 @@ guesses. This view is for looking only: it never feeds back into tracking or the
 
 ## Results
 
-**Research question:** under low light and motion blur, how much accuracy do learned features
-(ALIKED + LightGlue) gain over ORB, and what do they cost in speed?
+**Research question:** under low light, how much accuracy do learned features (ALIKED + LightGlue)
+gain over ORB, and what do they cost in speed?
 
 **Short answer: it depends on the condition.** On the three long sequences, with the original
 images, ALIKED + LightGlue is more accurate than ORB and also faster, but it needs a GPU. In
-simulated low light neither is clearly better. Under strong motion blur the learned frontend
-loses tracking first.
-*(The blur finding used an older blur simulation and is being re-measured.)*
+simulated low light neither is clearly better.
 
-The two frontends do not have the same feature budget: ORB may keep up to 1500 keypoints per image, and
-ALIKED up to 1024. On the original sequences both reach that maximum in every frame. All numbers
-below, including the speeds, use these budgets. ORB with 1024 has not been measured yet.
+The two frontends do not have the same feature budget: ORB may keep up to 1500 keypoints per image,
+and ALIKED up to 1024. On the original sequences both reach that maximum in every frame. ORB with
+1024 was not measured, so the accuracy and speed comparisons include the effect of the budget.
 
 ATE is the median of 5 runs, over tracked frames only, so read it with the share of tracked frames:
 
@@ -147,14 +145,10 @@ ATE is the median of 5 runs, over tracked frames only, so read it with the share
 | `fr2_desk` | 3.7 cm | 99% | 1.2 cm | 99% |
 | `fr3_office` | 2.4 cm (one run: 80.5) | 99% | 1.8 cm | 99% |
 
-| Simulated conditions | ORB: ATE | tracked | ALIKED + LightGlue: ATE | tracked |
+| Simulated low light | ORB: ATE | tracked | ALIKED + LightGlue: ATE | tracked |
 |---|---|---|---|---|
 | `fr1_desk`, 6% of the light | 2.0 cm | 98% | 2.0 cm | 76% |
 | `fr1_desk`, 2.5% of the light | 2.9 cm | 65% | 2.9 cm | 98% |
-| `fr1_xyz`, 16 px blur | 3.1 cm | 73% | 1.0 cm | 29% |
-| `fr1_xyz`, 24 px blur | 7.4 cm | 59% | - | 0% |
-
-*The two blur rows used an older blur simulation and are being re-measured.*
 
 | Frames per second | ORB | ORB + CUDA matcher | ALIKED + LightGlue (GPU) |
 |---|---|---|---|
@@ -166,8 +160,8 @@ Measured on a Ryzen 7 7435HS with an RTX 4060 Laptop GPU. All of these are slowe
 30 frames per second of the camera. For 1500 descriptors the CUDA matcher takes 0.31 ms, against
 2.49 ms for OpenCV on the CPU and 0.64 ms for OpenCV CUDA, copies included.
 
-All tables and plots are in [docs/results.md](docs/results.md). Why the learned frontend fails
-under blur, as far as we know, is in [docs/findings.md](docs/findings.md).
+All tables and plots are in [docs/results.md](docs/results.md), and what they show is discussed in
+[docs/findings.md](docs/findings.md).
 
 ## Install
 
@@ -325,7 +319,7 @@ MonoCarta/
 │   ├── calibration.py      camera calibration from a chessboard
 │   ├── config.py           loads the YAML settings
 │   ├── evaluate.py         trajectory errors (ATE, RPE)
-│   └── degrade.py          simulated low light and motion blur
+│   └── degrade.py          simulated low light
 ├── apps/                   command-line programs
 │   ├── run_slam.py         run on a video or dataset
 │   ├── record_demo.py      make the demo video
@@ -354,7 +348,7 @@ Two folders appear only on your computer and are not in Git: `data/` for videos 
   become keyframes take much longer than the others.
 - Plain or shiny surfaces, such as walls and screens, stay empty in the detailed view.
 - Moving objects are not modelled.
-- The low light and motion blur of the study are simulated, so they only approximate real recordings.
+- The low light of the study is simulated, so it only approximates real recordings.
 
 Future work: a live camera, mapping in a separate process, IMU or stereo input, and surfaces instead
 of points.
@@ -385,7 +379,7 @@ of points.
   low-light image enhancers and SLAM systems.
 
 The last two improve the *image* and keep the rest of the pipeline. Monocarta leaves the image
-alone and swaps the *features and matcher*, and it also tests motion blur.
+alone and swaps the *features and matcher*.
 
 Methods used: ALIKED (Zhao et al., 2023), [LightGlue](https://github.com/cvg/LightGlue)
 (Lindenberger et al., 2023), Umeyama alignment (1991), bundle adjustment after Triggs et al.

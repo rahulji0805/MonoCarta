@@ -58,7 +58,7 @@ class Run:
     sequence: str
     frontend: str = "orb"
     variant: str = "full"  # "no_ba", "no_loop" or "full"
-    effect: str = "clean"  # "clean", "dark" or "blur"
+    effect: str = "clean"  # "clean" or "dark"
     level: int = 0
     seed: int = 0
     timing: bool = False
@@ -93,12 +93,10 @@ def plan_runs(sequences: list[str]) -> list[Run]:
         runs.append(Run(sequence, timing=True, num_features=EQUAL_BUDGET))
     for sequence in [s for s in STUDY_SEQUENCES if s in sequences]:
         for frontend in FRONTENDS:
-            for effect in ("dark", "blur"):
-                for level in range(1, 5):
-                    runs += [
-                        Run(sequence, frontend, effect=effect, level=level, seed=seed)
-                        for seed in SEEDS
-                    ]
+            for level in range(1, 5):
+                runs += [
+                    Run(sequence, frontend, effect="dark", level=level, seed=seed) for seed in SEEDS
+                ]
     return runs
 
 

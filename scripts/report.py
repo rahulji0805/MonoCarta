@@ -21,7 +21,6 @@ INK, MUTED, RULE = "#191919", "#666666", "#e4e4e4"
 MIN_TRACKED = 50.0  # a run that tracks less than this share of the frames counts as failed
 EFFECTS = {
     "dark": ("Low light", "light left", ("100%", "40%", "15%", "6%", "2.5%")),
-    "blur": ("Motion blur", "blur length", ("0 px", "5 px", "10 px", "16 px", "24 px")),
 }
 
 Record = dict
