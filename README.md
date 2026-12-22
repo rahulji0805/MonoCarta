@@ -20,9 +20,103 @@ GPS and no markers.
   here in short Python functions
 - **Measured, not claimed:** every number comes from a benchmark that one command repeats
 
-**Contents:** [Install](#install) · [Use](#use) · [How it works](#how-it-works) ·
-[Project layout](#project-layout) · [Results](#results) · [Limitations](#limitations) ·
+**Contents:** [How it works](#how-it-works) · [Install](#install) · [Use](#use) ·
+[Repository structure](#repository-structure) · [Results](#results) · [Limitations](#limitations) ·
 [Troubleshooting](#troubleshooting) · [Related work](#related-work)
+
+## How it works
+
+The idea in five steps:
+
+1. **Find** points that are easy to recognize in each image.
+2. **Match** them with points seen before.
+3. **Locate** the camera from those matches.
+4. **Extend and refine** the map from the new viewpoint.
+5. **Recognize** a place seen earlier, and remove the error that has built up since.
+
+```mermaid
+flowchart LR
+    S[Frame source<br/>video, images, TUM] --> F[Feature extractor<br/>ORB or ALIKED]
+    F --> I[Two-view<br/>initializer]
+    F --> T[Tracker<br/>PnP + pose refinement]
+    I --> M[(Map<br/>keyframes, points)]
+    M <--> T
+    T -->|new keyframe| L[Local mapper<br/>triangulate, fuse, cull, BA]
+    L <--> M
+    L --> C[Loop closer<br/>retrieve, verify,<br/>Sim3 pose graph]
+    C --> M
+    M --> O[Viewer, recorder,<br/>trajectory]
+    M -->|after the last frame| D[Detailed view<br/>plane-sweep stereo]
+```
+
+### 1. Features and matching
+
+A feature is a small image spot plus a descriptor, a list of numbers that describes how it looks.
+**ORB** finds corners at 8 image sizes and describes each with 256 bits. Plain ORB crowds its points
+on a few objects, so only the strongest per grid cell are kept. **ALIKED** is a small neural network
+that does the same job, and **LightGlue** is a second network that matches two whole images.
+
+Two descriptors match if they are each other's nearest neighbour and clearly closer than the second
+best. Where the camera motion is known, a match must also lie near its epipolar line.
+
+### 2. Starting the map
+
+One image has no depth, so the first map comes from two. The matches between them give the motion,
+through an essential matrix or, for flat scenes, a homography. The program refines each possible
+motion and takes the best. If two different motions explain the images almost equally well, or if the
+camera has not moved enough, it waits for a better frame.
+
+One camera cannot tell a small room nearby from a large one far away. The first map is therefore
+scaled so that its median depth is 1, and all lengths are in that unit.
+
+### 3. Tracking
+
+For each new frame, the tracker assumes that the camera keeps moving as before and predicts its pose.
+It projects the map points into the image, looks for them near those places, and computes the pose
+from the 2D-3D matches: PnP with RANSAC finds it, and Gauss-Newton refines it. The refinement
+minimizes the **reprojection error**, the distance in pixels between where a point should appear and
+where it was seen.
+
+If this fails, the frame is reported as **LOST**, and the next frames are compared with known
+keyframes until the place is recognized. A pose is never invented.
+
+### 4. Mapping
+
+When too few of the known points are still visible, or after 20 frames, the frame becomes a
+**keyframe**. Then the mapper
+
+- triangulates new points with neighbouring keyframes, and rejects those with an uncertain depth,
+- merges points that exist twice, and removes points that are rarely found again,
+- runs **local bundle adjustment**, which moves the recent poses and their points together until the
+  total reprojection error is smallest.
+
+Bundle adjustment has thousands of unknowns, but each point depends only on the cameras that see it.
+The Schur complement uses this to eliminate all points first, which leaves a small system with 6
+unknowns per camera. A Huber loss limits the influence of wrong matches. The tests compare the
+solver with an independent one from SciPy.
+
+### 5. Closing loops
+
+Small errors add up, so after a long walk the map no longer meets its own beginning. For each
+keyframe, the loop closer looks for old keyframes with similar descriptors, and accepts one only if
+the geometry agrees and two keyframes in a row find the same place. It then measures how much
+position, rotation *and scale* have drifted, and spreads the correction over all keyframes with a
+pose graph of Sim(3) transforms.
+
+### 6. The detailed view
+
+The map used for tracking holds only a few thousand points. After the last frame the camera poses are
+known, so depth can be estimated for almost every pixel. **Plane-sweep stereo** tries 64 depths per
+pixel, and keeps the one at which neighbouring keyframes look most alike. Depths that fewer than 3
+other views confirm are dropped, which leaves plain surfaces empty instead of filling them with
+guesses. This view is for looking only: it never feeds back into tracking or the benchmark.
+
+### Conventions
+
+- `T_cw` maps world to camera coordinates: `X_cam = R_cw * X_world + t_cw`. Names always state the
+  direction.
+- Geometry uses `float64`, and docstrings state array shapes such as `(N, 3)`.
+- Random choices have a fixed, configurable seed, so runs are repeatable.
 
 ## Install
 
@@ -153,118 +247,53 @@ Everything can also be run with a config file. Put `uv run python` before each c
 Trajectories are saved in the TUM format, `timestamp tx ty tz qx qy qz qw`, camera-to-world. Frames
 without a pose are written as `# LOST <timestamp>`.
 
-## How it works
+## Repository structure
 
-The idea in five steps:
-
-1. **Find** points that are easy to recognize in each image.
-2. **Match** them with points seen before.
-3. **Locate** the camera from those matches.
-4. **Extend and refine** the map from the new viewpoint.
-5. **Recognize** a place seen earlier, and remove the error that has built up since.
-
-```mermaid
-flowchart LR
-    S[Frame source<br/>video, images, TUM] --> F[Feature extractor<br/>ORB or ALIKED]
-    F --> I[Two-view<br/>initializer]
-    F --> T[Tracker<br/>PnP + pose refinement]
-    I --> M[(Map<br/>keyframes, points)]
-    M <--> T
-    T -->|new keyframe| L[Local mapper<br/>triangulate, fuse, cull, BA]
-    L <--> M
-    L --> C[Loop closer<br/>retrieve, verify,<br/>Sim3 pose graph]
-    C --> M
-    M --> O[Viewer, recorder,<br/>trajectory]
-    M -->|after the last frame| D[Detailed view<br/>plane-sweep stereo]
+```text
+monocarta/
+├── src/monocarta/          the library
+│   ├── system.py           connects all parts; the best place to start reading
+│   ├── sources.py          reads videos, image folders and TUM sequences
+│   ├── camera.py           camera model and lens distortion
+│   ├── features.py         ORB features, spread evenly over the image
+│   ├── learned.py          ALIKED features and LightGlue matching
+│   ├── matching.py         descriptor matching on the CPU or with CUDA
+│   ├── geometry.py         poses, triangulation, Sim(3)
+│   ├── initializer.py      the first map, from two views
+│   ├── tracker.py          the camera pose of every frame
+│   ├── map.py              points, keyframes, and who sees what
+│   ├── mapper.py           new points, merging, clean-up
+│   ├── optimizer.py        pose refinement and bundle adjustment
+│   ├── loop.py             loop closure and pose graph
+│   ├── dense.py            detailed view (plane-sweep stereo)
+│   ├── display.py          denser points for viewing, floor levelling
+│   ├── viewer.py           live 3D window (Rerun)
+│   ├── recorder.py         draws the demo as MP4 and GIF
+│   ├── app.py              start screen
+│   ├── quickstart.py       examples and settings behind the start screen
+│   ├── calibration.py      camera calibration from a chessboard
+│   ├── config.py           loads the YAML settings
+│   ├── evaluate.py         trajectory errors (ATE, RPE)
+│   └── degrade.py          simulated low light and motion blur
+├── apps/                   command-line programs
+│   ├── run_slam.py         run on a video or dataset
+│   ├── record_demo.py      make the demo video
+│   ├── calibrate.py        calibrate a camera
+│   └── eval_traj.py        compare a trajectory with ground truth
+├── cpp/                    optional CUDA matcher in C++, with Python bindings
+├── configs/                one settings file per video or dataset
+├── scripts/                dataset download, benchmark, report
+├── tests/                  unit tests, many on a synthetic scene
+├── docs/                   results, findings, images
+├── .github/workflows/      automatic tests on GitHub
+├── Dockerfile              CPU image
+├── pyproject.toml          packages and tool settings
+├── uv.lock                 exact package versions
+└── MONOCARTA_SPEC.md       original plan and acceptance targets
 ```
 
-### 1. Features and matching
-
-A feature is a small image spot plus a descriptor, a list of numbers that describes how it looks.
-**ORB** finds corners at 8 image sizes and describes each with 256 bits. Plain ORB crowds its points
-on a few objects, so only the strongest per grid cell are kept. **ALIKED** is a small neural network
-that does the same job, and **LightGlue** is a second network that matches two whole images.
-
-Two descriptors match if they are each other's nearest neighbour and clearly closer than the second
-best. Where the camera motion is known, a match must also lie near its epipolar line.
-
-### 2. Starting the map
-
-One image has no depth, so the first map comes from two. The matches between them give the motion,
-through an essential matrix or, for flat scenes, a homography. The program refines each possible
-motion and takes the best. If two different motions explain the images almost equally well, or if the
-camera has not moved enough, it waits for a better frame.
-
-One camera cannot tell a small room nearby from a large one far away. The first map is therefore
-scaled so that its median depth is 1, and all lengths are in that unit.
-
-### 3. Tracking
-
-For each new frame, the tracker assumes that the camera keeps moving as before and predicts its pose.
-It projects the map points into the image, looks for them near those places, and computes the pose
-from the 2D-3D matches: PnP with RANSAC finds it, and Gauss-Newton refines it. The refinement
-minimizes the **reprojection error**, the distance in pixels between where a point should appear and
-where it was seen.
-
-If this fails, the frame is reported as **LOST**, and the next frames are compared with known
-keyframes until the place is recognized. A pose is never invented.
-
-### 4. Mapping
-
-When too few of the known points are still visible, or after 20 frames, the frame becomes a
-**keyframe**. Then the mapper
-
-- triangulates new points with neighbouring keyframes, and rejects those with an uncertain depth,
-- merges points that exist twice, and removes points that are rarely found again,
-- runs **local bundle adjustment**, which moves the recent poses and their points together until the
-  total reprojection error is smallest.
-
-Bundle adjustment has thousands of unknowns, but each point depends only on the cameras that see it.
-The Schur complement uses this to eliminate all points first, which leaves a small system with 6
-unknowns per camera. A Huber loss limits the influence of wrong matches. The tests compare the
-solver with an independent one from SciPy.
-
-### 5. Closing loops
-
-Small errors add up, so after a long walk the map no longer meets its own beginning. For each
-keyframe, the loop closer looks for old keyframes with similar descriptors, and accepts one only if
-the geometry agrees and two keyframes in a row find the same place. It then measures how much
-position, rotation *and scale* have drifted, and spreads the correction over all keyframes with a
-pose graph of Sim(3) transforms.
-
-### 6. The detailed view
-
-The map used for tracking holds only a few thousand points. After the last frame the camera poses are
-known, so depth can be estimated for almost every pixel. **Plane-sweep stereo** tries 64 depths per
-pixel, and keeps the one at which neighbouring keyframes look most alike. Depths that fewer than 3
-other views confirm are dropped, which leaves plain surfaces empty instead of filling them with
-guesses. This view is for looking only: it never feeds back into tracking or the benchmark.
-
-### Conventions
-
-- `T_cw` maps world to camera coordinates: `X_cam = R_cw * X_world + t_cw`. Names always state the
-  direction.
-- Geometry uses `float64`, and docstrings state array shapes such as `(N, 3)`.
-- Random choices have a fixed, configurable seed, so runs are repeatable.
-
-## Project layout
-
-| Path | Content |
-|---|---|
-| `src/monocarta/system.py` | Connects all parts; the best place to start reading |
-| `features.py`, `learned.py`, `matching.py` | ORB, ALIKED + LightGlue, matching |
-| `initializer.py`, `tracker.py`, `mapper.py`, `loop.py` | The steps described above |
-| `optimizer.py`, `geometry.py`, `camera.py` | Bundle adjustment, PnP, triangulation, lens model |
-| `map.py` | Points, keyframes, and which keyframe sees which point |
-| `sources.py`, `config.py`, `calibration.py` | Videos and datasets, settings, chessboard calibration |
-| `app.py`, `quickstart.py`, `viewer.py` | Start screen and live 3D window |
-| `dense.py`, `display.py`, `recorder.py` | Detailed view, denser points, video export |
-| `evaluate.py`, `degrade.py` | ATE and RPE, simulated low light and blur |
-| `apps/` | Command-line programs |
-| `cpp/` | CUDA matcher in C++, with a Python interface |
-| `configs/` | One file per video or dataset |
-| `scripts/` | Dataset download, benchmark, report |
-| `tests/` | Unit tests, many on a synthetic scene with known answers |
+Two folders appear only on your computer and are not in Git: `data/` for videos and datasets, and
+`runs/` for results.
 
 ## Results
 
