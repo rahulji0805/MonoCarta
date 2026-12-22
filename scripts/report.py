@@ -228,7 +228,8 @@ def _table(header: list[str], rows: list[list[str]]) -> str:
 
 
 def _cpu_name() -> str:
-    for line in Path("/proc/cpuinfo").read_text().splitlines():
+    info = Path("/proc/cpuinfo")  # Linux only
+    for line in info.read_text().splitlines() if info.exists() else []:
         if line.startswith("model name"):
             return line.split(":", 1)[1].strip()
     return platform.processor()

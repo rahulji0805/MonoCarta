@@ -19,9 +19,17 @@ monocarta = "monocarta.app:main"
 [project.optional-dependencies]
 viewer = ["rerun-sdk>=0.47"]
 # ALIKED + LightGlue. LightGlue is not on PyPI, so it is pinned to a commit below.
-learned = ["torch>=2.16", "lightglue"]
+learned = ["torch>=2.16", "torchvision", "lightglue"]
+
+# On Windows, PyPI has only the CPU version of PyTorch.
+[[tool.uv.index]]
+name = "pytorch-cuda"
+url = "https://download.pytorch.org/whl/cu132"
+explicit = true
 
 [tool.uv.sources]
+torch = { index = "pytorch-cuda", marker = "sys_platform == 'win32'" }
+torchvision = { index = "pytorch-cuda", marker = "sys_platform == 'win32'" }
 lightglue = { git = "https://github.com/cvg/LightGlue", rev = "5a650c444718caffc2669dc0094cde908f42dd73" }
 
 [dependency-groups]
