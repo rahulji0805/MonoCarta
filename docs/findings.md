@@ -20,6 +20,16 @@ the blur, so the runs of one condition see the same images.
   then unreliable.
 - Clipped highlights cannot be recovered, so blur around bright areas is only approximate.
 
+## Feature budgets
+
+The frontends are compared with their default budgets, which are not equal: ORB may keep up to 1500
+keypoints per image, and ALIKED up to 1024. These are maximums. `scripts/count_keypoints.py` counted
+the keypoints on all frames of the five original sequences: ORB always returned 1500 and ALIKED
+always 1024. This was not counted for the low light runs.
+
+So all comparisons below, of accuracy and of speed, also contain the effect of the budget. Runs of
+ORB with 1024 keypoints on the original sequences are planned and not measured yet.
+
 ## Original sequences: the learned frontend wins on the long ones
 
 - On `fr2_desk` ALIKED + LightGlue has a third of the ORB error (1.2 against 3.7 cm), and the

@@ -133,6 +133,10 @@ simulated low light neither is clearly better. Under strong motion blur the lear
 loses tracking first.
 *(The blur finding used an older blur simulation and is being re-measured.)*
 
+The two frontends do not have the same feature budget: ORB may keep up to 1500 keypoints per image, and
+ALIKED up to 1024. On the original sequences both reach that maximum in every frame. All numbers
+below, including the speeds, use these budgets. ORB with 1024 has not been measured yet.
+
 ATE is the median of 5 runs, over tracked frames only, so read it with the share of tracked frames:
 
 | Original sequences | ORB: ATE | tracked | ALIKED + LightGlue: ATE | tracked |

@@ -52,7 +52,7 @@ packages = ["src/monocarta"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-pythonpath = ["tests"]
+pythonpath = ["tests", "scripts"]
 markers = [
     "me: tests for functions the author writes by hand ([ME] in the spec)",
     "dataset: needs a downloaded dataset under data/",
@@ -61,7 +61,7 @@ addopts = "--strict-markers"
 
 [tool.ruff]
 line-length = 100
-src = ["src", "tests"]
+src = ["src", "tests", "scripts"]
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B", "NPY", "ANN", "D103"]

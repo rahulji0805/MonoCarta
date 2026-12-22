@@ -13,6 +13,9 @@ import matplotlib.pyplot as plt
 import numpy as np
 
 NAMES = {"orb": "ORB", "aliked_lightglue": "ALIKED + LightGlue"}
+# The most keypoints per image, as set in the extractors. Results from before the budget was
+# stored used these.
+DEFAULT_FEATURES = {"orb": 1500, "aliked_lightglue": 1024}
 COLORS = {"orb": "#257de0", "aliked_lightglue": "#f47230"}
 INK, MUTED, RULE = "#191919", "#666666", "#e4e4e4"
 MIN_TRACKED = 50.0  # a run that tracks less than this share of the frames counts as failed
@@ -26,8 +29,10 @@ Record = dict
 
 def write_report(results: Path, docs: Path) -> None:
     """Write docs/results.md from all JSON files in the results folder."""
-    records = [json.loads(p.read_text()) for p in sorted(results.glob("*.json"))]
-    accuracy = [r for r in records if not r["timing"]]
+    records = load_records(results)
+    all_accuracy = [r for r in records if not r["timing"]]
+    # Runs with another budget appear only in the frontend and speed tables, in their own rows.
+    accuracy = [r for r in all_accuracy if _has_default_budget(r)]
     timing = [r for r in records if r["timing"]]
     (docs / "images").mkdir(parents=True, exist_ok=True)
     sections = [
@@ -38,10 +43,15 @@ def write_report(results: Path, docs: Path) -> None:
         "tracked frames only, so always read it together with the tracked share. Cells show the "
         "median of 5 runs with different seeds, and the range in brackets. A run fails if it "
         f"tracks less than {MIN_TRACKED:.0f}% of the frames.",
+        "The number after a frontend is its feature budget: the most keypoints it may extract per "
+        f"image. Without a number, ORB has {DEFAULT_FEATURES['orb']} and ALIKED "
+        f"{DEFAULT_FEATURES['aliked_lightglue']}.",
         "## Effect of bundle adjustment and loop closure (ORB)",
         _ablation_table([r for r in accuracy if r["effect"] == "clean" and r["frontend"] == "orb"]),
         "## Frontends on the original sequences",
-        _frontend_table([r for r in accuracy if r["effect"] == "clean" and r["variant"] == "full"]),
+        _frontend_table(
+            [r for r in all_accuracy if r["effect"] == "clean" and r["variant"] == "full"]
+        ),
         "## Speed",
         _speed_table(timing),
         "## Robustness",
@@ -69,6 +79,28 @@ def write_report(results: Path, docs: Path) -> None:
     print(f"wrote {docs / 'results.md'} from {len(records)} runs")
 
 
+def load_records(results: Path) -> list[Record]:
+    """Read all results, and fill in the fields that older files do not have.
+
+    Their keypoint counts come from scripts/count_keypoints.py, for the original sequences only.
+    """
+    counts = {}
+    counted = results.parent / "keypoints.json"
+    if counted.exists():
+        for c in json.loads(counted.read_text()):
+            counts[c["sequence"], c["frontend"], c["num_features"]] = c["keypoints_mean"]
+    records = [json.loads(p.read_text()) for p in sorted(results.glob("*.json"))]
+    for r in records:
+        r.setdefault("num_features", DEFAULT_FEATURES[r["frontend"]])
+        key = (r["sequence"], r["frontend"], r["num_features"])
+        r.setdefault("keypoints_mean", counts.get(key) if r["effect"] == "clean" else None)
+    return records
+
+
+def _has_default_budget(record: Record) -> bool:
+    return record["num_features"] == DEFAULT_FEATURES[record["frontend"]]
+
+
 def _ablation_table(records: list[Record]) -> str:
     rows = []
     for sequence, group in _group(records, "sequence"):
@@ -85,25 +117,30 @@ def _ablation_table(records: list[Record]) -> str:
 def _frontend_table(records: list[Record]) -> str:
     rows = []
     for sequence, group in _group(records, "sequence"):
-        for frontend, runs in _group(group, "frontend"):
+        for (frontend, budget), runs in _group_by_budget(group):
             rows.append(
                 [
                     sequence,
-                    NAMES[frontend],
+                    f"{NAMES[frontend]} ({budget})",
+                    _median_range([r["keypoints_mean"] for r in runs], "{:.0f}"),
                     _ate(runs),
                     _median_range([_scaled(r["rpe_translation"], 100) for r in runs], "{:.1f}"),
                     _median_range([r["rpe_rotation_deg"] for r in runs], "{:.2f}"),
                     _tracked(runs),
                 ]
             )
-    header = ["Sequence", "Frontend", "ATE cm", "RPE cm per s", "RPE deg per s", "tracked"]
-    return _table(header, rows)
+    header = ["Sequence", "Frontend", "keypoints per frame", "ATE cm"]
+    return _table([*header, "RPE cm per s", "RPE deg per s", "tracked"], rows)
 
 
 def _speed_table(records: list[Record]) -> str:
     rows = []
-    for r in sorted(records, key=lambda r: (r["sequence"], r["frontend"] != "orb", r["cuda"])):
-        name = NAMES[r["frontend"]] + (" + CUDA matcher" if r["cuda"] else "")
+    for r in sorted(
+        records,
+        key=lambda r: (r["sequence"], r["frontend"] != "orb", -r["num_features"], r["cuda"]),
+    ):
+        name = f"{NAMES[r['frontend']]} ({r['num_features']})"
+        name += " + CUDA matcher" if r["cuda"] else ""
         cells = [r["ms_mean"], r["ms_plain"], r["ms_median"], r["ba_ms"], 1000 / r["ms_mean"]]
         rows.append([r["sequence"], name, *[f"{c:.1f}" for c in cells]])
     header = ["Sequence", "Frontend", "ms per frame", "without keyframes", "median"]
@@ -200,6 +237,15 @@ def _group(records: list[Record], key: str) -> list[tuple[str, list[Record]]]:
     order = {"orb": 0, "aliked_lightglue": 1}
     values = sorted({r[key] for r in records}, key=lambda v: (order.get(v, 0), v))
     return [(value, [r for r in records if r[key] == value]) for value in values]
+
+
+def _group_by_budget(records: list[Record]) -> list[tuple[tuple[str, int], list[Record]]]:
+    """Group by frontend and feature budget, ORB first and large budgets first."""
+    keys = {(r["frontend"], r["num_features"]) for r in records}
+    return [
+        (key, [r for r in records if (r["frontend"], r["num_features"]) == key])
+        for key in sorted(keys, key=lambda k: (k[0] != "orb", -k[1]))
+    ]
 
 
 def _ate(runs: list[Record]) -> str:
