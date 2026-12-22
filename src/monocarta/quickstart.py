@@ -43,6 +43,7 @@ def config_for_video(path: Path) -> dict[str, Any]:
     focal = TYPICAL_FOCAL_RATIO * max(new_width, new_height)
     return {
         "source": {"type": "video", "path": str(path.resolve()), "width": new_width},
+        "camera_source": "guessed",
         "camera": {
             "fx": focal,
             "fy": focal,

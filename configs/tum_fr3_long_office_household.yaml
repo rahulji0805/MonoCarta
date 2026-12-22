@@ -6,6 +6,7 @@ source:
 # "Freiburg 3 RGB" row of the calibration table at
 # https://cvg.cit.tum.de/data/datasets/rgbd-dataset/file_formats
 # The images of this sequence are already undistorted.
+camera_source: calibrated
 camera:
   fx: 535.4
   fy: 539.2

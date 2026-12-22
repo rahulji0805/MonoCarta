@@ -15,6 +15,7 @@ import torch.nn.functional as F
 from scipy.spatial import cKDTree
 
 from monocarta.camera import Camera
+from monocarta.cloud import average_cells
 from monocarta.geometry import transform_points
 from monocarta.map import KeyFrame, SlamMap
 
@@ -228,19 +229,10 @@ def _to_world(views: _Views, index: int, depth: torch.Tensor, keep: torch.Tensor
 
 def _merge(points: np.ndarray, colors: np.ndarray, voxel: float) -> tuple[np.ndarray, np.ndarray]:
     """Average the points in each small cube, and drop cubes with one point or no neighbours."""
-    cells = np.floor(points / voxel).astype(np.int64)
-    _, cell, count = np.unique(cells, axis=0, return_inverse=True, return_counts=True)
-    cell = cell.ravel()
-
-    def average(values: np.ndarray) -> np.ndarray:
-        return (
-            np.stack([np.bincount(cell, v) for v in values.T.astype(float)], axis=1)
-            / (count[:, None])
-        )
-
-    merged, merged_colors = average(points)[count >= 2], average(colors)[count >= 2]
+    merged, merged_colors, count = average_cells(points, colors, voxel)
+    merged, merged_colors = merged[count >= 2], merged_colors[count >= 2]
     if len(merged) <= 8:
         return np.empty((0, 3)), np.empty((0, 3), np.uint8)
     distance = cKDTree(merged).query(merged, k=9, workers=-1)[0][:, -1]
     dense = distance < 4 * voxel
-    return merged[dense], merged_colors[dense].round().astype(np.uint8)
+    return merged[dense], merged_colors[dense]

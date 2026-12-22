@@ -5,6 +5,7 @@ source:
 
 # "Freiburg 1 RGB" row of the calibration table at
 # https://cvg.cit.tum.de/data/datasets/rgbd-dataset/file_formats
+camera_source: calibrated
 camera:
   fx: 517.3
   fy: 516.5
