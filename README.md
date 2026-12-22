@@ -66,6 +66,16 @@ Recording a demo needs `ffmpeg`.
 ## Run
 
 ```bash
+uv run monocarta
+```
+
+Choose an example or your own video and press Start; the 3D map opens and grows while the video
+is processed. A video without a calibration gets a guessed camera, so its map may be bent. An
+example appears once its data is downloaded, for instance with `scripts/download_tum.sh fr1_desk`.
+
+The same from the command line, with a config file:
+
+```bash
 scripts/download_tum.sh fr1_desk
 uv run python apps/run_slam.py --config configs/tum_fr1_desk.yaml --viewer --display-cloud
 ```

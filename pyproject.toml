@@ -13,6 +13,9 @@ dependencies = [
     "scipy>=1.18",
 ]
 
+[project.scripts]
+monocarta = "monocarta.app:main"
+
 [project.optional-dependencies]
 viewer = ["rerun-sdk>=0.47"]
 # ALIKED + LightGlue. LightGlue is not on PyPI, so it is pinned to a commit below.

@@ -1,0 +1,54 @@
+import cv2
+import numpy as np
+import pytest
+
+from monocarta.camera import Camera
+from monocarta.quickstart import (
+    available_examples,
+    choose_frontend,
+    config_for_video,
+    describe_progress,
+)
+from monocarta.sources import make_source
+
+
+@pytest.mark.parametrize("size", [(1920, 1080), (1080, 1920), (640, 480), (1279, 719)])
+def test_guessed_camera_fits_the_frames_the_source_delivers(tmp_path, size):
+    path = tmp_path / "video.avi"
+    writer = cv2.VideoWriter(str(path), cv2.VideoWriter_fourcc(*"MJPG"), 30, size)
+    for _ in range(2):
+        writer.write(np.zeros((size[1], size[0], 3), np.uint8))
+    writer.release()
+    config = config_for_video(path)
+    camera = Camera(**config["camera"])
+    image = next(iter(make_source(config["source"]))).image
+    assert image.shape[:2] == (camera.height, camera.width)
+    assert max(image.shape[:2]) <= 960
+
+
+def test_missing_video_is_reported(tmp_path):
+    with pytest.raises(FileNotFoundError):
+        config_for_video(tmp_path / "none.mp4")
+
+
+def test_frontend_follows_the_hardware():
+    learned = {"type": "aliked_lightglue"}
+    assert choose_frontend({}, True)["frontend"] == learned
+    assert choose_frontend({"frontend": learned}, False)["frontend"] == {"type": "orb"}
+    assert choose_frontend({"frontend": {"type": "orb"}}, True)["frontend"] == {"type": "orb"}
+
+
+def test_only_examples_with_data_are_offered(tmp_path):
+    (tmp_path / "configs").mkdir()
+    for name in ("tum_fr1_xyz", "tum_fr1_desk"):
+        text = f"source: {{type: tum_rgbd, path: data/{name}}}"
+        (tmp_path / "configs" / f"{name}.yaml").write_text(text)
+    (tmp_path / "data" / "tum_fr1_xyz").mkdir(parents=True)
+    assert [p.name for p in available_examples(tmp_path).values()] == ["tum_fr1_xyz.yaml"]
+
+
+def test_progress_is_readable():
+    line = "frame   100  TRACKING        12 keyframes    1738 points    42.0 ms"
+    assert describe_progress(line) == "Frame 100: tracking, 1738 map points"
+    assert "97%" in describe_progress("tracked frames   646/663")
+    assert describe_progress("local BA         96.5 ms per keyframe") is None

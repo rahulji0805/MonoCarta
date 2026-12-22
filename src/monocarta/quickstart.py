@@ -1,0 +1,99 @@
+"""Chooses sensible settings, so that the start screen needs only a video."""
+
+import re
+from importlib.util import find_spec
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+
+from monocarta.config import load_config
+from monocarta.sources import VideoSource
+
+REPO = Path(__file__).resolve().parents[2]
+EXAMPLES = {
+    "My desk (phone video)": "phone_desk.yaml",
+    "Office desk (TUM fr1_desk)": "tum_fr1_desk.yaml",
+    "Small movements (TUM fr1_xyz)": "tum_fr1_xyz.yaml",
+    "Walk around a desk (TUM fr2_desk)": "tum_fr2_desk.yaml",
+    "Large office loop (TUM fr3_office)": "tum_fr3_long_office_household.yaml",
+}
+LONG_SIDE = 960  # pixels; larger images are slower and hardly more accurate
+# Focal length divided by the long image side. Phone main cameras have about 0.75, and video
+# stabilization crops the image, which raises it.
+TYPICAL_FOCAL_RATIO = 0.85
+
+
+def available_examples(repo: Path = REPO) -> dict[str, Path]:
+    """Names and config files of the examples whose data has been downloaded."""
+    found = {}
+    for name, file in EXAMPLES.items():
+        config = repo / "configs" / file
+        if config.is_file() and (repo / load_config(config)["source"]["path"]).exists():
+            found[name] = config
+    return found
+
+
+def config_for_video(path: Path) -> dict[str, Any]:
+    """A config for an uncalibrated video. The camera values are a guess, not a calibration."""
+    height, width = _first_image(path).shape[:2]
+    scale = min(1.0, LONG_SIDE / max(width, height))
+    new_width = round(width * scale)
+    new_height = round(height * new_width / width)  # rounded the same way as in VideoSource
+    focal = TYPICAL_FOCAL_RATIO * max(new_width, new_height)
+    return {
+        "source": {"type": "video", "path": str(path.resolve()), "width": new_width},
+        "camera": {
+            "fx": focal,
+            "fy": focal,
+            "cx": (new_width - 1) / 2,
+            "cy": (new_height - 1) / 2,
+            "width": new_width,
+            "height": new_height,
+            "dist_coeffs": [],
+        },
+    }
+
+
+def choose_frontend(config: dict[str, Any], can_use_learned: bool) -> dict[str, Any]:
+    """Use learned features if this computer can run them quickly, and ORB otherwise."""
+    if can_use_learned:
+        return {"frontend": {"type": "aliked_lightglue"}, **config}
+    return {**config, "frontend": {"type": "orb"}}
+
+
+def can_use_learned_features() -> bool:
+    """True if the optional packages are installed and there is an NVIDIA GPU."""
+    if find_spec("torch") is None or find_spec("lightglue") is None:
+        return False
+    import torch  # a slow import, so only when needed
+
+    return torch.cuda.is_available()
+
+
+def describe_progress(line: str) -> str | None:
+    """Turn a line printed by run_slam.py into a sentence, or None if it is not for users."""
+    match = re.match(r"frame +(\d+) +(\w+) +(\d+) keyframes +(\d+) points", line)
+    if match:
+        frame, status, _, points = match.groups()
+        meaning = {
+            "INITIALIZING": "looking for a start; move sideways",
+            "TRACKING": "tracking",
+            "LOST": "lost; looking for a known place",
+        }
+        return f"Frame {frame}: {meaning[status]}, {points} map points"
+    match = re.match(r"tracked frames +(\d+)/(\d+)", line)
+    if match:
+        tracked, total = map(int, match.groups())
+        return (
+            f"Finished. The camera was tracked in {100 * tracked / max(total, 1):.0f}% of frames."
+        )
+    return None
+
+
+def _first_image(path: Path) -> np.ndarray:
+    frames = iter(VideoSource(path))
+    try:
+        return next(frames).image
+    finally:
+        frames.close()
