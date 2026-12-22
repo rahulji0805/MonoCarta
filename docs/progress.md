@@ -11,8 +11,8 @@ setup, and both runs were byte-identical. So the trajectories must stay **identi
 |---|---|
 | 1 Export and clean-up | done |
 | 2 Tracking diagnostics and viewer | done |
-| 3 Calibration profiles | next |
-| 4 Profiling, background mapping | open |
+| 3 Calibration profiles | done |
+| 4 Profiling, background mapping | next |
 | 5 Webcam | open |
 | 6 Mesh, GUI, docs | open |
 
@@ -45,3 +45,16 @@ setup, and both runs were byte-identical. So the trajectories must stay **identi
 - Checked: baseline identical; layout and all tabs seen in pictures from Rerun's headless mode.
   Needs manual check: live use of the window (switching tabs while a run is going).
 - Problem: Rerun warns that recursive clears are deprecated. That code is older; left as it is.
+
+## Phase 3: calibration profiles
+
+- New: `profiles.py`. `apps/calibrate.py --save NAME` and `--list`; `apps/run_slam.py --camera NAME`,
+  `--list-cameras`, and `--video FILE` for a video without a config. The start screen has a list.
+- Decisions
+  - One YAML file per profile in `configs/cameras/`. The folder is created with the first profile.
+  - An existing profile is replaced only with `--overwrite`.
+  - Scaling allows for heights rounded to whole pixels. Turned videos get their own message.
+  - Examples keep their own camera in the start screen, so the list is active only for own videos.
+- Checked: baseline identical; calibrated `board2.mp4` (7x7 inner corners), used the profile for
+  `desk.mp4`, and removed it again. The start screen was tested in a hidden window.
+- Problem found and fixed: a wrong `--corners` ended in a traceback; it now explains itself.

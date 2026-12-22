@@ -19,6 +19,8 @@ from monocarta.diagnostics import TrackingLog
 from monocarta.display import DisplayCloud
 from monocarta.evaluate import write_tum_trajectory
 from monocarta.export import camera_source, export_results
+from monocarta.profiles import list_profiles, load_profile, use_profile
+from monocarta.quickstart import GUESSED_CAMERA, config_for_video
 from monocarta.sources import make_source
 from monocarta.system import Status, build_slam
 
@@ -26,7 +28,13 @@ from monocarta.system import Status, build_slam
 def parse_arguments() -> argparse.Namespace:
     """Read the command line, and refuse options that would have no effect."""
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--config", required=True, help="YAML file, see configs/")
+    source = parser.add_mutually_exclusive_group(required=True)
+    source.add_argument("--config", help="YAML file, see configs/")
+    source.add_argument("--video", type=Path, help="a video; without --camera, a guess is used")
+    source.add_argument(
+        "--list-cameras", action="store_true", help="show the stored camera profiles and stop"
+    )
+    parser.add_argument("--camera", metavar="NAME", help="camera profile, see apps/calibrate.py")
     parser.add_argument("--output", default="runs/latest", help="folder for the results")
     parser.add_argument("--max-frames", type=int, help="stop early")
     parser.add_argument(
@@ -86,15 +94,36 @@ def parse_arguments() -> argparse.Namespace:
     return args
 
 
+def make_config(args: argparse.Namespace) -> dict[str, Any]:
+    """The config of the run: from a file or for a video, with the chosen camera and frontend."""
+    profile = load_profile(args.camera) if args.camera else None
+    if args.video:
+        config = config_for_video(args.video, profile)
+    else:
+        config = load_config(args.config)
+        if profile is not None:
+            size = config["camera"]["width"], config["camera"]["height"]
+            config = use_profile(config, profile, *size)
+    if args.frontend is not None:
+        config["frontend"] = {"type": args.frontend}
+    if camera_source(config) == "guessed":
+        print(f"WARNING: {GUESSED_CAMERA}")
+    return config
+
+
 def main() -> None:
     """Process every frame, then save the results and print a summary."""
     args = parse_arguments()
+    if args.list_cameras:
+        for profile in list_profiles():
+            print(profile.describe())
+        return
     logging.basicConfig(level=logging.INFO, format="%(message)s")
 
-    config = load_config(args.config)
-    if args.frontend is not None:
-        config["frontend"] = {"type": args.frontend}
-    camera_source(config)  # a wrong value should fail now, not after the last frame
+    try:
+        config = make_config(args)
+    except (OSError, ValueError) as error:
+        raise SystemExit(f"error: {error}") from error
     show = args.viewer or args.save_rrd is not None
     cloud = None
     slam = build_slam(config, keep_images=args.detailed or (show and args.display_cloud))

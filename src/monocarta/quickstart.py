@@ -8,6 +8,7 @@ from typing import Any
 import numpy as np
 
 from monocarta.config import load_config
+from monocarta.profiles import CameraProfile, use_profile
 from monocarta.sources import VideoSource
 
 REPO = Path(__file__).resolve().parents[2]
@@ -22,6 +23,10 @@ LONG_SIDE = 960  # pixels; larger images are slower and hardly more accurate
 # Focal length divided by the long image side. Phone main cameras have about 0.75, and video
 # stabilization crops the image, which raises it.
 TYPICAL_FOCAL_RATIO = 0.85
+GUESSED_CAMERA = (
+    "The camera is guessed, not calibrated: the map may be bent, and tracking may fail. "
+    "Choose a camera profile for a better map."
+)
 
 
 def available_examples(repo: Path = REPO) -> dict[str, Path]:
@@ -34,23 +39,30 @@ def available_examples(repo: Path = REPO) -> dict[str, Path]:
     return found
 
 
-def config_for_video(path: Path) -> dict[str, Any]:
-    """A config for an uncalibrated video. The camera values are a guess, not a calibration."""
+def config_for_video(path: Path, profile: CameraProfile | None = None) -> dict[str, Any]:
+    """A config for a video. Without a profile the camera values are a guess, not a calibration."""
     height, width = _first_image(path).shape[:2]
     scale = min(1.0, LONG_SIDE / max(width, height))
     new_width = round(width * scale)
     new_height = round(height * new_width / width)  # rounded the same way as in VideoSource
-    focal = TYPICAL_FOCAL_RATIO * max(new_width, new_height)
+    source = {"type": "video", "path": str(path.resolve()), "width": new_width}
+    if profile is not None:
+        return use_profile({"source": source}, profile, new_width, new_height)
+    return {"source": source, **guessed_camera(new_width, new_height)}
+
+
+def guessed_camera(width: int, height: int) -> dict[str, Any]:
+    """Camera section of a config for images of this size, marked as a guess."""
+    focal = TYPICAL_FOCAL_RATIO * max(width, height)
     return {
-        "source": {"type": "video", "path": str(path.resolve()), "width": new_width},
         "camera_source": "guessed",
         "camera": {
             "fx": focal,
             "fy": focal,
-            "cx": (new_width - 1) / 2,
-            "cy": (new_height - 1) / 2,
-            "width": new_width,
-            "height": new_height,
+            "cx": (width - 1) / 2,
+            "cy": (height - 1) / 2,
+            "width": width,
+            "height": height,
             "dist_coeffs": [],
         },
     }

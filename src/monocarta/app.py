@@ -16,7 +16,9 @@ from tkinter import filedialog, ttk
 import yaml
 
 from monocarta.config import load_config
+from monocarta.profiles import list_profiles, load_profile
 from monocarta.quickstart import (
+    GUESSED_CAMERA,
     REPO,
     available_examples,
     can_use_learned_features,
@@ -27,7 +29,8 @@ from monocarta.quickstart import (
 
 OUTPUT = REPO / "runs" / "app"
 VIDEO_TYPES = [("Videos", "*.mp4 *.MP4 *.mov *.MOV *.mkv *.avi *.webm *.3gp"), ("All files", "*")]
-GUESSED_CAMERA = "This video has no calibration, so the camera is guessed: the map may be bent."
+NO_PROFILE = "Guess (not calibrated)"
+EXAMPLE_CAMERA = "Camera of the example"
 BACKGROUND, TEXT, MUTED, ACCENT = "#0f1115", "#e6e6e6", "#9aa0a6", "#ffb74d"
 
 
@@ -44,6 +47,7 @@ class StartScreen:
         self.messages: queue.Queue[tuple[str, str]] = queue.Queue()
         self.choice = tk.StringVar(value=next(iter(self.examples), ""))
         self.note = tk.StringVar()
+        self.camera = tk.StringVar(value=EXAMPLE_CAMERA)
         self.status = tk.StringVar(value="Choose a video or an example, then press Start.")
         self._build()
         root.protocol("WM_DELETE_WINDOW", self.close)
@@ -80,6 +84,12 @@ class StartScreen:
         self.box.bind("<<ComboboxSelected>>", lambda _: self._use_example())
         self.open_button = ttk.Button(row, text="Open video...", command=self._open_video)
         self.open_button.pack(side="left")
+        row = ttk.Frame(self.root)
+        row.pack(fill="x", pady=(4, 4))
+        ttk.Label(row, text="Camera profile", style="Muted.TLabel").pack(side="left", padx=(0, 10))
+        self.camera_box = ttk.Combobox(row, textvariable=self.camera, state="readonly", width=30)
+        self.camera_box.pack(side="left")
+        self.camera_box.bind("<<ComboboxSelected>>", lambda _: self._choose_camera())
         ttk.Label(self.root, textvariable=self.note, style="Note.TLabel", wraplength=520).pack(
             anchor="w", pady=(0, 14)
         )
@@ -99,7 +109,7 @@ class StartScreen:
 
     def _use_example(self) -> None:
         self.video = None
-        self.note.set("")
+        self.camera.set(EXAMPLE_CAMERA)
         self.box.selection_clear()
         self._set_running(False)
 
@@ -112,21 +122,31 @@ class StartScreen:
         """Select a video file instead of an example."""
         self.video = path
         self.choice.set(path.name)
-        self.note.set(GUESSED_CAMERA)
+        if self.camera.get() == EXAMPLE_CAMERA:
+            self.camera.set(NO_PROFILE)
+        self._set_running(False)
+
+    def _choose_camera(self) -> None:
+        self.camera_box.selection_clear()
         self._set_running(False)
 
     def _start(self) -> None:
         source = self.video or self.examples[self.choice.get()]
+        name = self.camera.get()
+        profile = None if self.video is None or name == NO_PROFILE else name
         self.stopped = False
         self._set_running(True)
         self.status.set("Starting; the 3D window opens in a few seconds...")
-        threading.Thread(target=self._work, args=(source,), daemon=True).start()
+        threading.Thread(target=self._work, args=(source, profile), daemon=True).start()
 
-    def _work(self, source: Path) -> None:
+    def _work(self, source: Path, profile: str | None) -> None:
         """Runs in a second thread: prepare the config, then pass on what SLAM prints."""
         last_line = ""
         try:
-            config = load_config(source) if source.suffix == ".yaml" else config_for_video(source)
+            if source.suffix == ".yaml":
+                config = load_config(source)
+            else:
+                config = config_for_video(source, load_profile(profile) if profile else None)
             has_gpu = can_use_learned_features()
             config = choose_frontend(config, has_gpu)
             OUTPUT.mkdir(parents=True, exist_ok=True)
@@ -174,6 +194,14 @@ class StartScreen:
     def _set_running(self, running: bool) -> None:
         self.box.configure(state="disabled" if running else "readonly")
         self.open_button.configure(state="disabled" if running else "normal")
+        # Examples bring their own camera; a profile only makes sense for one's own video.
+        own_video = self.video is not None
+        self.camera_box.configure(
+            state="readonly" if own_video and not running else "disabled",
+            values=[NO_PROFILE, *(p.name for p in list_profiles())],
+        )
+        guessed = own_video and self.camera.get() == NO_PROFILE
+        self.note.set(GUESSED_CAMERA if guessed else "")
         ready = not running and bool(self.choice.get())
         self.start_button.configure(state="normal" if ready else "disabled")
         self.stop_button.configure(state="normal" if running else "disabled")
