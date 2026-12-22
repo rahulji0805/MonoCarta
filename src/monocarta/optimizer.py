@@ -18,6 +18,7 @@ from monocarta.geometry import make_pose, reprojection_error, skew, transform_po
 CHI2_2D = 5.991
 HUBER_DELTA = np.sqrt(CHI2_2D)
 _BEHIND_CAMERA_ERROR = 1e3  # pixels; a finite penalty keeps the cost comparable
+_MIN_POSE_POINTS = 4  # a pose has 6 unknowns, and 3 points leave no redundancy
 
 
 def reprojection_jacobians(
@@ -99,11 +100,13 @@ def refine_pose(
     inliers = np.ones(len(points_w), bool)
     for _ in range(rounds):
         used = np.flatnonzero(inliers)
-        if len(used) < 4:  # a pose has 6 unknowns, and 3 points leave no redundancy
+        if len(used) < _MIN_POSE_POINTS:
             break
         for _ in range(iterations):
             in_front = transform_points(T_cw, points_w[used])[:, 2] > 1e-6
             active = used[in_front]
+            if len(active) < _MIN_POSE_POINTS:  # diverged: the check below rejects the points
+                break
             poses = np.broadcast_to(T_cw, (len(active), 4, 4))
             weight = 1.0 / sigmas[active]
             errors = (reprojection_error(camera, poses, points_w[active], pixels[active])) * (

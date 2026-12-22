@@ -48,6 +48,21 @@ def test_refine_pose_recovers_from_a_bad_start_with_outliers():
     assert np.mean(inliers[~is_outlier]) > 0.9
 
 
+def test_refine_pose_rejects_a_pose_that_faces_away():
+    """A diverging refinement can end with every point behind the camera; it must not crash."""
+    scene = make_scene(num_frames=10)
+    seen = scene.visible[5]
+    half_turn = np.diag([-1.0, 1.0, -1.0, 1.0])
+    _, inliers = refine_pose(
+        CAMERA,
+        half_turn @ scene.trajectory.poses_cw[5],
+        scene.points_w[seen],
+        scene.pixels[5][seen],
+        np.ones(seen.sum()),
+    )
+    assert not inliers.any()
+
+
 def make_problem(scene, frames, pose_noise, point_noise, seed=0) -> BundleProblem:
     rng = np.random.default_rng(seed)
     poses = scene.trajectory.poses_cw[frames]
