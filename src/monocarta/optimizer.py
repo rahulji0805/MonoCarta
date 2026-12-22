@@ -3,6 +3,8 @@
 Method: Triggs et al., "Bundle Adjustment - A Modern Synthesis", 2000.
 """
 
+import os
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 
 import cv2
@@ -17,6 +19,8 @@ from monocarta.geometry import make_pose, reprojection_error, skew, transform_po
 CHI2_2D = 5.991
 HUBER_DELTA = np.sqrt(CHI2_2D)
 _BEHIND_CAMERA_ERROR = 1e3  # pixels; a finite penalty keeps the cost comparable
+_THREADS = min(8, os.cpu_count() or 1)
+_MIN_ENTRIES_FOR_THREADS = 300_000  # adjusting a whole map; a local window is far smaller
 _MIN_POSE_POINTS = 4  # a pose has 6 unknowns, and 3 points leave no redundancy
 
 
@@ -262,15 +266,36 @@ class _NormalEquations:
         """Return camera steps (free cameras, 6) and point steps (P, 3)."""
         point_inverse = np.linalg.inv(_damped(self.point_blocks, damping))
         eliminated = self.cross @ _block_diagonal(point_inverse)
-        reduced = _block_diagonal(_damped(self.camera_blocks, damping)) - eliminated @ self.cross.T
+        reduced = _block_diagonal(_damped(self.camera_blocks, damping)).toarray()
+        reduced -= _dense_product(eliminated, self.cross.T.tocsr())
         right_side = -self.camera_gradient.ravel() + eliminated @ self.point_gradient.ravel()
         if self.num_cameras:
-            camera_steps = np.linalg.solve(reduced.toarray(), right_side)
+            camera_steps = np.linalg.solve(reduced, right_side)
         else:
             camera_steps = np.empty(0)
         back_substituted = -self.point_gradient.ravel() - self.cross.T @ camera_steps
         point_steps = np.einsum("nij,nj->ni", point_inverse, back_substituted.reshape(-1, 3))
         return camera_steps.reshape(-1, 6), point_steps
+
+
+def _dense_product(a: scipy.sparse.csr_array, b: scipy.sparse.csr_array) -> np.ndarray:
+    """a @ b as a dense array, computed by several threads if `a` is large.
+
+    Each thread computes whole rows, and SciPy adds up a row in the same order either way. The
+    result is therefore the same to the last bit, whatever the number of threads.
+    """
+    if a.nnz < _MIN_ENTRIES_FOR_THREADS:
+        return (a @ b).toarray()
+    product = np.empty((a.shape[0], b.shape[1]))
+    # More parts than threads, because some rows hold much more work than others.
+    limits = np.linspace(0, a.shape[0], 4 * _THREADS + 1).astype(int)
+
+    def compute(start: int, stop: int) -> None:
+        product[start:stop] = (a[start:stop] @ b).toarray()
+
+    with ThreadPoolExecutor(_THREADS) as pool:
+        list(pool.map(compute, limits[:-1], limits[1:]))
+    return product
 
 
 def _huber_weights(squared: np.ndarray) -> np.ndarray:

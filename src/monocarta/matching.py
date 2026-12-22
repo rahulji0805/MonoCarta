@@ -3,6 +3,7 @@
 from dataclasses import dataclass
 from typing import Protocol
 
+import cv2
 import numpy as np
 from scipy.spatial import cKDTree
 
@@ -157,10 +158,9 @@ class DescriptorMatcher:
             return np.zeros(len(others), dtype=int)
         # Comparing everything is affordable for a few hundred keyframes. It needs no
         # trained vocabulary and works for every descriptor type.
+        limit = 0.7 * self.max_distance
         votes = [
-            np.count_nonzero(
-                pairwise_distances(query.descriptors, other).min(axis=1) <= 0.7 * self.max_distance
-            )
+            np.count_nonzero(nearest_distances(query.descriptors, other) <= limit)
             if len(other)
             else 0
             for other in others
@@ -177,6 +177,15 @@ def pairwise_distances(a: np.ndarray, b: np.ndarray) -> np.ndarray:
         return (signs_a.shape[1] - signs_a @ signs_b.T) / 2
     # For unit vectors |a - b|^2 = 2 - 2 a.b
     return np.sqrt(np.maximum(2.0 - 2.0 * (a @ b.T), 0.0))
+
+
+def nearest_distances(a: np.ndarray, b: np.ndarray) -> np.ndarray:
+    """Distance from each descriptor of a to the closest one of b, (len(a),)."""
+    if a.dtype == np.uint8:
+        # Whole numbers, so this equals the minimum of pairwise_distances exactly. OpenCV counts
+        # the bits directly, which is much faster when only the nearest one is needed.
+        return cv2.batchDistance(a, b, cv2.CV_32S, normType=cv2.NORM_HAMMING, K=1)[0].ravel()
+    return pairwise_distances(a, b).min(axis=1)
 
 
 def paired_distances(a: np.ndarray, b: np.ndarray) -> np.ndarray:
