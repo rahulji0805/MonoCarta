@@ -11,7 +11,8 @@ import cv2
 import numpy as np
 import pytest
 
-from monocarta.quickstart import REPO, config_for_webcam
+from monocarta.paths import WORKSPACE as REPO
+from monocarta.quickstart import config_for_webcam
 from monocarta.sources import Frame
 from monocarta.webcam import MAX_FAILED_READS, WebcamSource
 

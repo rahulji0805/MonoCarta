@@ -10,10 +10,10 @@ from typing import Any
 import numpy as np
 
 from monocarta.config import load_config
+from monocarta.paths import WORKSPACE
 from monocarta.profiles import CameraProfile, use_profile
 from monocarta.sources import VideoSource
 
-REPO = Path(__file__).resolve().parents[2]
 EXAMPLES = {
     "My desk (phone video)": "phone_desk.yaml",
     "Office desk (TUM fr1_desk)": "tum_fr1_desk.yaml",
@@ -43,7 +43,7 @@ class RunOptions:
     mesh: bool = False
 
     def arguments(self) -> list[str]:
-        """Options for apps/run_slam.py. Those that would have no effect are left out."""
+        """Options for the run_slam command. Those that would have no effect are left out."""
         flags = ["--viewer", "--display-cloud", "--stop-on-stdin"]
         if self.detailed:
             flags.append("--detailed")
@@ -70,7 +70,8 @@ def explain_failure(output: list[str]) -> str:
     """The most useful line that a failed run has printed."""
     lines = [line.strip() for line in output if line.strip()]
     for line in reversed(lines):
-        match = re.match(r"(?:\S+: )?error: (.+)", line)
+        # The program name has spaces from Python 3.14 on: "python -m monocarta...: error: ..."
+        match = re.match(r"(?:[^:]+: )?error: (.+)", line)
         if match:
             return match.group(1)
     if not lines:
@@ -84,7 +85,7 @@ def can_make_mesh() -> bool:
     return find_spec("skimage") is not None
 
 
-def available_examples(repo: Path = REPO) -> dict[str, Path]:
+def available_examples(repo: Path = WORKSPACE) -> dict[str, Path]:
     """Names and config files of the examples whose data has been downloaded."""
     found = {}
     for name, file in EXAMPLES.items():
@@ -156,7 +157,7 @@ def can_use_learned_features() -> bool:
 
 
 def describe_progress(line: str) -> str | None:
-    """Turn a line printed by run_slam.py into a sentence, or None if it is not for users."""
+    """Turn a line printed by run_slam into a sentence, or None if it is not for users."""
     match = re.match(r"frame +(\d+) +(\w+) +(\d+) keyframes +(\d+) points", line)
     if match:
         frame, status, _, points = match.groups()

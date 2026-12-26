@@ -181,8 +181,23 @@ Monocarta was developed on Linux. The automatic tests also pass on Windows and m
 cover the 3D window, the GPU features or the CUDA matcher, which **have been tried only on Linux so
 far**. The GPU features need about 6 GB of disk space and a recent NVIDIA driver.
 
-[uv](https://docs.astral.sh/uv/) installs the right Python version and all packages into the project
-folder. Nothing else on the computer changes.
+In a clone, [uv](https://docs.astral.sh/uv/) installs the right Python version and all packages into
+the project folder. Nothing else on the computer changes.
+
+### With pip
+
+To use Monocarta without a clone, with Python 3.12 or newer and Git:
+
+```bash
+pip install "monocarta[viewer] @ git+https://github.com/rahulji0805/MonoCarta"
+monocarta
+```
+
+`monocarta-run` and `monocarta-calibrate` then replace `uv run python apps/run_slam.py` and
+`uv run python apps/calibrate.py` below. The start screen keeps its results and the camera profiles
+in the folder `monocarta-files` in your home directory. The example configs, the benchmark and the
+CUDA matcher need a clone, as described next. So do the learned features, because LightGlue is not on
+PyPI.
 
 ### Windows
 
@@ -386,6 +401,8 @@ MonoCarta/
 │   ├── calibration.py      camera calibration from a chessboard
 │   ├── profiles.py         stored camera profiles
 │   ├── config.py           loads the YAML settings
+│   ├── paths.py            where files are kept, in a clone or installed
+│   ├── commands/           programs behind monocarta-run and monocarta-calibrate
 │   ├── evaluate.py         trajectory errors (ATE, RPE)
 │   └── degrade.py          simulated low light
 ├── apps/                   command-line programs
@@ -395,7 +412,7 @@ MonoCarta/
 │   └── eval_traj.py        compare a trajectory with ground truth
 ├── cpp/                    optional CUDA matcher in C++, with Python bindings
 ├── configs/                one settings file per video or dataset
-├── scripts/                dataset download, benchmark, report
+├── scripts/                dataset download, benchmark, report, check of an installed copy
 ├── tests/                  unit tests, many on a synthetic scene
 ├── docs/                   design, results, findings, profiling, images
 ├── .github/workflows/      automatic tests on GitHub

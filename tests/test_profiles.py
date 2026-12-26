@@ -1,3 +1,4 @@
+import os
 import subprocess
 import sys
 
@@ -9,6 +10,7 @@ from monocarta import profiles
 from monocarta.camera import Camera
 from monocarta.config import load_config
 from monocarta.export import camera_source
+from monocarta.paths import WORKSPACE as REPO
 from monocarta.profiles import (
     list_profiles,
     load_profile,
@@ -16,7 +18,7 @@ from monocarta.profiles import (
     scale_camera,
     use_profile,
 )
-from monocarta.quickstart import REPO, config_for_video
+from monocarta.quickstart import config_for_video
 
 CAMERA = Camera(1500.0, 1510.0, 955.0, 545.0, 1920, 1080, (0.1, -0.2, 0.001, 0.002, 0.05))
 
@@ -113,6 +115,22 @@ def test_command_line_warns_about_a_guess_and_explains_errors(tmp_path):
     done = run("--video", str(video), "--camera", "does not exist")
     assert done.returncode == 1
     assert done.stderr.startswith("error: no camera profile 'does not exist'")
+
+
+def test_a_file_name_that_the_terminal_cannot_print_does_not_stop_the_run(tmp_path):
+    """Windows gives a pipe an 8-bit encoding, which has no letters of most languages."""
+    video = write_video(tmp_path / "video.avi", (320, 240))
+    output = tmp_path / "मेरा_कमरा"
+    command = [sys.executable, "-m", "monocarta.commands.run_slam", "--video", str(video)]
+    done = subprocess.run(
+        [*command, "--export", "--output", str(output)],
+        env={**os.environ, "PYTHONIOENCODING": "cp1252"},
+        capture_output=True,
+        encoding="cp1252",
+    )
+    assert done.returncode == 0, done.stderr
+    assert "\\u092e" in done.stdout  # the first letter, escaped
+    assert (output / "metadata.json").is_file()  # written after the first path is printed
 
 
 def test_an_empty_list_says_how_to_make_a_profile(monkeypatch, capsys):

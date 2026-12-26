@@ -12,11 +12,32 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest, macos-latest]
+        python: ["3.12"]
+        include:
+          - {os: ubuntu-latest, python: "3.13"}
+          - {os: ubuntu-latest, python: "3.14"}
+    env:
+      UV_PYTHON: ${{ matrix.python }}  # wins over .python-version
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v6
-      # CPU only: tests for the learned frontend and the CUDA matcher skip themselves.
-      - run: uv sync --locked
-      - run: uv run ruff check .
-      - run: uv run ruff format --check .
-      - run: uv run pytest
+      # CPU only: tests for the learned frontend, the detailed view and the CUDA matcher skip
+      # themselves. --no-sync keeps the extras, which a plain "uv run" would remove again.
+      - run: uv sync --locked --extra viewer --extra mesh
+      - run: uv run --no-sync ruff check .
+      - run: uv run --no-sync ruff format --check .
+      - run: uv run --no-sync pytest
+
+  # The tests run in the clone. This job finds files that an installed copy would miss.
+  package:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - run: uv build --wheel --out-dir "$RUNNER_TEMP/wheel"
+      - name: Install the wheel and use it outside the clone
+        working-directory: ${{ runner.temp }}
+        run: |
+          uv venv --python 3.12 clean
+          uv pip install --python clean/bin/python wheel/*.whl
+          clean/bin/python "$GITHUB_WORKSPACE/scripts/check_installed.py"
