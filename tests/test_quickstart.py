@@ -80,5 +80,7 @@ def test_every_run_gets_a_new_folder(tmp_path):
 
 def test_failures_are_explained():
     assert explain_failure(["x\n", "run_slam.py: error: no camera\n", "later\n"]) == "no camera"
+    from_module = "python3 -m monocarta.commands.run_slam: error: no camera\n"
+    assert explain_failure([from_module]) == "no camera"
     assert explain_failure(["Traceback\n", "ValueError: bad size\n", "\n"]) == "bad size"
     assert "without a message" in explain_failure([])

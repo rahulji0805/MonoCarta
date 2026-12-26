@@ -8,7 +8,7 @@ from monocarta.cloud import CleanupConfig, clean_cloud, scene_size
 from monocarta.config import load_config
 from monocarta.export import camera_source, export_results, write_ply
 from monocarta.matching import DescriptorMatcher
-from monocarta.quickstart import REPO
+from monocarta.paths import WORKSPACE as REPO
 from monocarta.sources import Frame
 from monocarta.system import Slam
 from synthetic import CAMERA, SyntheticExtractor, image_of, make_scene

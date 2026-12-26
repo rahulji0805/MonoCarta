@@ -5,7 +5,7 @@ description = "Monocular visual SLAM in Python: one camera in, a 3D map out."
 readme = "README.md"
 license = "Apache-2.0"
 license-files = ["LICENSE"]
-requires-python = ">=3.12,<3.13"
+requires-python = ">=3.12"
 dependencies = [
     "numpy>=2.0",
     "opencv-python>=5.1,<6",
@@ -15,6 +15,8 @@ dependencies = [
 
 [project.scripts]
 monocarta = "monocarta.app:main"
+monocarta-run = "monocarta.commands.run_slam:main"
+monocarta-calibrate = "monocarta.commands.calibrate:main"
 
 [project.optional-dependencies]
 viewer = ["rerun-sdk>=0.47"]
@@ -70,5 +72,6 @@ select = ["E", "F", "I", "UP", "B", "NPY", "ANN", "D103"]
 
 [tool.ruff.lint.per-file-ignores]
 "tests/*" = ["ANN", "D103"]
+"src/monocarta/commands/*" = ["E402"]
 "apps/*" = ["E402"]
 "scripts/*" = ["E402"]

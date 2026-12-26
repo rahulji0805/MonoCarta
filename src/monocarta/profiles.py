@@ -9,8 +9,9 @@ from typing import Any
 import yaml
 
 from monocarta.camera import Camera
+from monocarta.paths import CALIBRATE_COMMAND, WORKSPACE
 
-FOLDER = Path(__file__).resolve().parents[2] / "configs" / "cameras"
+FOLDER = WORKSPACE / "configs" / "cameras"
 
 
 @dataclass(frozen=True)
@@ -132,4 +133,4 @@ def print_profiles() -> None:
     for profile in profiles:
         print(profile.describe())
     if not profiles:
-        print("no camera profiles yet; make one with apps/calibrate.py VIDEO --save NAME")
+        print(f"no camera profiles yet; make one with: {CALIBRATE_COMMAND} VIDEO --save NAME")

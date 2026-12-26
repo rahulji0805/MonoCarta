@@ -1,7 +1,7 @@
 """The start screen: choose a video, press Start, and watch the map grow in the 3D viewer.
 
-It only prepares a config and runs apps/run_slam.py in a second process, so the window stays
-responsive and the result is the same as on the command line.
+It only prepares a config and runs monocarta.commands.run_slam in a second process, so the window
+stays responsive and the result is the same as on the command line.
 """
 
 from __future__ import annotations  # the hints below name tkinter, which may be missing
@@ -17,10 +17,10 @@ from pathlib import Path
 import yaml
 
 from monocarta.config import load_config
+from monocarta.paths import RUN_COMMAND, WORKSPACE
 from monocarta.profiles import list_profiles, load_profile
 from monocarta.quickstart import (
     GUESSED_CAMERA,
-    REPO,
     RunOptions,
     available_examples,
     can_make_mesh,
@@ -38,7 +38,8 @@ try:
 except ImportError:  # some systems package it separately from Python
     tk = None
 
-OUTPUT = REPO / "runs" / "app"
+OUTPUT = WORKSPACE / "runs" / "app"
+RUN_MODULE = "monocarta.commands.run_slam"
 VIDEO_TYPES = [("Videos", "*.mp4 *.MP4 *.mov *.MOV *.mkv *.avi *.webm *.3gp"), ("All files", "*")]
 NO_PROFILE = "Guess (not calibrated)"
 EXAMPLE_CAMERA = "Camera of the example"
@@ -58,7 +59,7 @@ NO_TK = f"""The start screen needs Tk, which this Python does not have. To insta
 
 Everything also works without the start screen, for example:
 
-  uv run python apps/run_slam.py --video room.mp4 --viewer"""
+  {RUN_COMMAND} --video room.mp4 --viewer"""
 BACKGROUND, TEXT, MUTED, ACCENT = "#0f1115", "#e6e6e6", "#9aa0a6", "#ffb74d"
 
 
@@ -237,14 +238,15 @@ class StartScreen:
                 return
             options = RunOptions(detailed=self.has_gpu, **chosen)
             self.process = subprocess.Popen(
-                [sys.executable, "-u", "apps/run_slam.py", *options.arguments()]
+                [sys.executable, "-u", "-m", RUN_MODULE, *options.arguments()]
                 + ["--config", str(config_file), "--output", str(folder)],
-                cwd=REPO,
+                cwd=WORKSPACE,  # paths in the example configs start here
                 env=_environment(),
                 stdin=subprocess.PIPE,
                 stdout=subprocess.PIPE,
                 stderr=subprocess.STDOUT,
-                text=True,
+                encoding="utf-8",
+                errors="replace",
             )
             if self.stopped:  # Stop was pressed while the program was starting
                 self._send_stop()
@@ -349,9 +351,10 @@ def open_folder(folder: Path) -> None:
 
 
 def _environment() -> dict[str, str]:
-    """Let the viewer be found even if the virtual environment is not activated."""
+    """Let the viewer be found without an activated environment, and any file name be printed."""
     folder = str(Path(sys.executable).parent)
-    return {**os.environ, "PATH": folder + os.pathsep + os.environ.get("PATH", "")}
+    path = folder + os.pathsep + os.environ.get("PATH", "")
+    return {**os.environ, "PATH": path, "PYTHONIOENCODING": "utf-8"}
 
 
 def main() -> None:
