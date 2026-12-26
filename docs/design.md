@@ -33,6 +33,10 @@ FrameSource -> FeatureExtractor -> Matcher -> Tracker -> Map
   come from PnP against the map. Adding up such translations would lose the scale.
 - The first map may need many attempts: two images without sideways motion are never accepted.
 - A lost frame stays lost. No pose is invented for it.
+- Two maps have unrelated origins and scales. Until they are joined, their poses and points must never
+  be mixed: `Slam.trajectory` covers one map only, and `Slam.finish` chooses the longest at the end.
+- Keyframe IDs change when maps are joined, but the `KeyFrame` objects stay. Keep the object, not the
+  ID, across frames.
 - Phone videos often have a variable frame rate, so stored timestamps are used, not the frame number.
 - With a tie in PnP or RANSAC the order of the matches matters. The seed acts through that order.
 - `Frame.index` must go up by one per processed frame, also for a live camera, because the motion
@@ -45,6 +49,10 @@ FrameSource -> FeatureExtractor -> Matcher -> Tracker -> Map
 - **Clean-up** runs in a fixed order: outliers, radius, voxels. It works on copies.
 - **Reason of a lost frame:** the tracker tries several ways per frame. The reason reported is that of
   the attempt that came furthest. Frames before the first map count as "no map yet", not as lost.
+- **Second map:** started after 30 lost frames (`frames_before_new_map` in the `tracker` section), so
+  that a short cover is still solved by recognizing the old place. A map that fails within its first
+  30 frames is thrown away and never joined. The older map keeps its coordinates in a join.
+- **Demo video:** `record_demo.py` never starts a second map, because it draws all frames in one.
 - **Camera profiles** are scaled to another resolution, with a tolerance for heights rounded to whole
   pixels. Another aspect ratio is refused, because it usually means another crop of the sensor.
 - **Live camera:** a second thread keeps only the newest image. Nothing else runs in it.
@@ -60,7 +68,7 @@ FrameSource -> FeatureExtractor -> Matcher -> Tracker -> Map
 - Names state the direction (`R_cw`, `T_wc`), and never just `R` or `t` in public functions.
 - Geometry uses `float64`. Docstrings state array shapes, such as `(N, 3)`.
 - Points are undistorted once, when a frame is created.
-- Keyframes and points are referred to by stable IDs, not by their place in a list.
+- Within one map, keyframes and points are referred to by stable IDs, not by their place in a list.
 - Per-frame code has no Python loop over keypoints or points.
 - Trajectory files use the TUM format: camera-to-world, quaternion order `qx qy qz qw`. `q` and `-q`
   are the same rotation. Frames without a pose are lines of the form `# LOST <timestamp>`.

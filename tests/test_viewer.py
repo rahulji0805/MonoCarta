@@ -26,3 +26,19 @@ def test_tracking_and_loss_are_logged(tmp_path):
     data = path.read_bytes()
     for name in (b"tracking/inliers", b"tracking/state/reason", b"feed/rejected", b"too few key"):
         assert name in data
+
+
+def test_the_saved_map_replaces_the_last_one(tmp_path):
+    import rerun as rr
+
+    scene = make_scene(num_points=600, num_frames=80, noise_px=0.5)
+    slam = Slam(CAMERA, SyntheticExtractor(scene), DescriptorMatcher())
+    for m, t in enumerate(scene.trajectory.timestamps):
+        slam.process(Frame(m, t, image_of(m)))
+    path = tmp_path / "run.rrd"
+    viewer = RerunViewer(slam.camera, path)
+    viewer.show_other_map(slam.map, None, slam.trajectory().centers_w)
+    rr.disconnect()
+    data = path.read_bytes()
+    for name in (b"map/world/points", b"map/world/path", b"map/world/keyframes/0"):
+        assert name in data

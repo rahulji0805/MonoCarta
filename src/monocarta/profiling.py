@@ -100,14 +100,5 @@ def attach_timer(slam: Slam) -> StageTimer:
     timer.wrap(slam.mapper, "fuse", "fusion")
     timer.wrap(slam.mapper, "local_bundle_adjustment", "bundle adjustment")
     timer.wrap(slam.loop_closer, "process", "loop closure")
-
-    handle_loss = slam._handle_loss
-
-    def handle_loss_and_reattach(*args: Any) -> None:  # noqa: ANN401
-        before = slam.loop_closer
-        handle_loss(*args)
-        if slam.loop_closer is not before:  # a discarded map gets a new loop closer
-            timer.wrap(slam.loop_closer, "process", "loop closure")
-
-    slam._handle_loss = handle_loss_and_reattach
+    timer.wrap(slam.loop_closer, "join_maps", "joining maps")
     return timer
