@@ -124,7 +124,8 @@ class RerunViewer:
         Mapping and loop closure also move past poses. `corrected_path` holds all camera
         centres (N, 3) up to this frame, and replaces the line drawn so far.
         """
-        if slam_map is not self.shown_map:  # the first map, or a new one after a failed start
+        map_changed = slam_map is not self.shown_map
+        if map_changed:  # the first map, a new one, or an earlier one that was found again
             self.shown_map = slam_map
             self.keyframe_updates = 0
             self.path.clear()
@@ -140,7 +141,7 @@ class RerunViewer:
         rr.log("feed/rejected", rr.Points2D(rejected, colors=REJECTED, radii=3.0))
         self._show_tracking(result)
         self._show_counters(result, slam_map, display_cloud)
-        if result.is_keyframe:
+        if result.is_keyframe or (map_changed and slam_map.keyframes):
             self.keyframe_updates += 1
             if self.keyframe_updates in FLOOR_FITS:
                 self._lay_flat(slam_map)
@@ -158,6 +159,20 @@ class RerunViewer:
         targets = slam_map.positions[frame.point_ids[frame.tracked]][::6]
         rays = np.stack([np.broadcast_to(T_wc[:3, 3], targets.shape), targets], axis=1)
         rr.log("map/world/rays", rr.LineStrips3D(rays, colors=[*CURRENT, 25], radii=0.0005))
+
+    def show_other_map(
+        self,
+        slam_map: SlamMap,
+        display_cloud: tuple[np.ndarray, np.ndarray] | None,
+        path: np.ndarray,
+    ) -> None:
+        """Replace the last map by the one that is saved. Call after the last frame."""
+        rr.log("map/world/camera", rr.Clear(recursive=True))
+        rr.log("map/world/rays", rr.Clear(recursive=True))
+        self._lay_flat(slam_map)
+        self._show_map(slam_map, display_cloud)
+        self.path = list(path)
+        self._show_path()
 
     def show_detailed(self, points: np.ndarray, colors: np.ndarray, radius: float) -> None:
         """Replace the sparse points by the detailed cloud. Call once, after the last frame."""

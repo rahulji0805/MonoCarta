@@ -38,7 +38,7 @@ def run(frames=150, failure=None, bad=range(0), blank=range(0), num_points=600):
         matcher.failure = failure if m in bad else None
         results.append(slam.process(Frame(m, t, image_of(m))))
         log.add(results[-1])
-    log.finish(slam.has_pose())
+    log.finish(slam.has_pose(), slam.in_other_map())
     return slam, log, results
 
 

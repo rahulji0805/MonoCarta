@@ -6,6 +6,13 @@ its low light is simulated.
 
 A motion blur study was removed because its simulation was unrealistic.
 
+## Measured before second maps
+
+All results are from before Monocarta could start a second map after losing the camera, and have not
+been repeated. Three clean ORB runs were compared since, on another computer. `fr1_xyz` with seed 0
+and `fr1_desk` with seed 1 never lose the camera, and gave exactly the same trajectory. `fr1_desk`
+with seed 0 tracks 92% instead of 76%, with an ATE of 3.5 instead of 3.6 cm.
+
 ## Feature budgets
 
 The frontends are compared with their default budgets, which are not equal: ORB may keep up to 1500

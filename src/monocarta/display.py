@@ -31,9 +31,11 @@ class DisplayCloudConfig:
 
 @dataclass
 class _KeyframeCloud:
+    keyframe: KeyFrame  # keeps its last pose if it is removed from the map
+    slam_map: SlamMap  # changes when maps are joined
+    scale: float  # of the keyframe when the points were made
     points_cam: np.ndarray  # (N, 3) in the keyframe's camera, so corrections move them along
     colors: np.ndarray  # (N, 3) RGB uint8
-    T_cw: np.ndarray  # last known pose, in case the keyframe is removed from the map
 
 
 class DisplayCloud:
@@ -46,7 +48,7 @@ class DisplayCloud:
     def __init__(self, camera: Camera, config: DisplayCloudConfig | None = None) -> None:
         self.camera = camera
         self.config = config or DisplayCloudConfig()
-        self.clouds: dict[int, _KeyframeCloud] = {}
+        self.clouds: list[_KeyframeCloud] = []
 
     def add_keyframe(self, slam_map: SlamMap, keyframe: KeyFrame) -> None:
         """Triangulate corners of one keyframe against its two best neighbours."""
@@ -78,26 +80,30 @@ class DisplayCloud:
         points_cam = transform_points(keyframe.T_cw, points_w)
         good &= points_cam[:, 2] < self.config.max_depth_ratio * _median_depth(slam_map, keyframe)
         good[good] = ~is_isolated(points_cam[good])
-        self.clouds[keyframe.id] = _KeyframeCloud(
-            points_cam[good], sample_colors(keyframe.image, corners[good]), keyframe.T_cw.copy()
+        colors = sample_colors(keyframe.image, corners[good])
+        self.clouds.append(
+            _KeyframeCloud(keyframe, slam_map, keyframe.scale, points_cam[good], colors)
         )
 
     def rebuild(self, slam_map: SlamMap) -> None:
         """Triangulate everything again with the final poses."""
-        self.clouds = {}
+        self.clouds = []
         for keyframe in slam_map.keyframes.values():
             self.add_keyframe(slam_map, keyframe)
 
     def points(self, slam_map: SlamMap) -> tuple[np.ndarray, np.ndarray]:
-        """World points (N, 3) and RGB colors (N, 3) at the current keyframe poses."""
-        if not self.clouds:
-            return np.empty((0, 3)), np.empty((0, 3), np.uint8)
-        positions = []
-        for keyframe_id, cloud in self.clouds.items():
-            if keyframe_id in slam_map.keyframes:
-                cloud.T_cw = slam_map.keyframes[keyframe_id].T_cw
-            positions.append(transform_points(invert_pose(cloud.T_cw), cloud.points_cam))
-        return np.vstack(positions), np.vstack([c.colors for c in self.clouds.values()])
+        """World points (N, 3) and RGB colors (N, 3) of one map at the current keyframe poses."""
+        positions, colors = [np.empty((0, 3))], [np.empty((0, 3), np.uint8)]
+        for cloud in self.clouds:
+            keyframe = cloud.keyframe
+            if slam_map.keyframes.get(keyframe.id) is keyframe:
+                cloud.slam_map = slam_map
+            if cloud.slam_map is not slam_map:
+                continue
+            points_cam = cloud.points_cam * (keyframe.scale / cloud.scale)
+            positions.append(transform_points(invert_pose(keyframe.T_cw), points_cam))
+            colors.append(cloud.colors)
+        return np.vstack(positions), np.vstack(colors)
 
     def _choose_partners(self, slam_map: SlamMap, keyframe: KeyFrame) -> list[KeyFrame]:
         """Two overlapping keyframes, widest baseline first."""
