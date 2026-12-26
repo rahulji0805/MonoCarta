@@ -304,6 +304,20 @@ the tracking status over time.
 Examples appear once their data is there. For instance, `scripts/download_tum.sh fr1_desk` downloads
 a sequence of the TUM RGB-D benchmark.
 
+### Trying it without your own video
+
+Download [monocarta-sample-desk.mp4](https://github.com/rahulji0805/MonoCarta/releases/latest/download/monocarta-sample-desk.mp4)
+(4 MB, 20 seconds) and open it in the start screen, or run:
+
+```bash
+uv run python apps/run_slam.py --video monocarta-sample-desk.mp4 --viewer --display-cloud
+```
+
+Its lens distortion has been removed and its focal length is the one Monocarta assumes, so you can
+ignore the warning about a guessed camera. The video is `fr1_desk` of the
+[TUM RGB-D benchmark](https://cvg.cit.tum.de/data/datasets/rgbd-dataset) (Sturm et al., 2012), under
+[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), undistorted and re-encoded.
+
 ### Recording a good video
 
 - Walk slowly **around** the scene and end where you began. Do not only turn on the spot: without

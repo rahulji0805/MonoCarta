@@ -1,6 +1,6 @@
 [project]
 name = "monocarta"
-version = "0.0.1"
+version = "0.1.0"
 description = "Monocular visual SLAM in Python: one camera in, a 3D map out."
 readme = "README.md"
 license = "Apache-2.0"
