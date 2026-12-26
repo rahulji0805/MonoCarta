@@ -224,6 +224,7 @@ def main() -> None:
         cloud = DisplayCloud(slam.camera) if args.display_cloud else None
     timer = attach_timer(slam) if args.profile else None
     times = []
+    shown_map = slam.map
     log = TrackingLog()
     source = webcam or make_source(config["source"])
     stop = StopRequest(source, args.stop_on_stdin)
@@ -237,7 +238,9 @@ def main() -> None:
             if cloud is not None and result.is_keyframe:
                 cloud.add_keyframe(slam.map, slam.reference)
             points = cloud.points(slam.map) if cloud is not None else None
-            path = slam.trajectory().centers_w if result.is_keyframe else None
+            new_path = result.is_keyframe or slam.map is not shown_map
+            path = slam.trajectory().centers_w if new_path else None
+            shown_map = slam.map
             viewer.show(result, slam.map, frame.image, points, path)
         if frame.index % 100 == 0:
             print(
@@ -247,11 +250,15 @@ def main() -> None:
             )
 
     stop.request()  # a webcam would go on otherwise
+    map_changed = slam.finish()
     trajectory = slam.trajectory()
+    if show and map_changed:
+        points = cloud.points(slam.map) if cloud is not None else None
+        viewer.show_other_map(slam.map, points, trajectory.centers_w)
     output = Path(args.output)
     output.mkdir(parents=True, exist_ok=True)
     write_tum_trajectory(output / "trajectory.txt", trajectory)
-    log.finish(slam.has_pose())
+    log.finish(slam.has_pose(), slam.in_other_map())
     log.write_csv(output / "frames.csv")
     total = len(times)
     print(f"final status     {slam.status.value if total else Status.LOST.value}")
@@ -265,6 +272,8 @@ def main() -> None:
     if slam.mapper.ba_times_ms:
         print(f"local BA         {np.mean(slam.mapper.ba_times_ms):.1f} ms per keyframe")
     print(f"loops closed     {len(slam.loop_closer.closed)}")
+    if len(slam.maps) > 1:
+        print(f"maps             {len(slam.maps)} without a connection; only the longest is saved")
     print("\n".join(log.summary()))
     print(f"trajectory       {output / 'trajectory.txt'}")
     print(f"frame details    {output / 'frames.csv'}")

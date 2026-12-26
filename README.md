@@ -21,6 +21,8 @@ GPS and no markers.
 - **Live 3D view** that you can turn, zoom and scrub through time
 - **Video or live camera**, with stored calibration profiles
 - **Export** as PLY point clouds, an optional mesh, and a description of the run
+- **Goes on after getting lost:** it starts a new map, and joins it with the first one when it sees a
+  known place again
 - **Says why it got lost:** every frame without a pose has a reason
 - **Two frontends:** classic ORB features on the CPU, or learned ALIKED + LightGlue on the GPU
 - **Written to be read:** tracking, mapping, bundle adjustment and loop closure are implemented
@@ -87,6 +89,12 @@ where it was seen.
 If this fails, the frame is reported as **LOST**, and the next frames are compared with known
 keyframes until the place is recognized. A pose is never invented.
 
+After 30 frames without success, the camera is probably in a new place, and a **second map** is
+started. It has its own origin and scale. Each of its keyframes is compared with the first map, with
+the same strict checks as for a loop (step 5). When two in a row find the same place, both maps are
+joined in one scale. If they never meet, only the map with the most frames is saved, and the output
+says which frames are missing.
+
 ### 4. Mapping
 
 When too few of the known points are still visible, or after 20 frames, the frame becomes a
@@ -126,6 +134,9 @@ guesses. This view is for looking only: it never feeds back into tracking or the
 - Random choices have a fixed, configurable seed, so runs are repeatable.
 
 ## Results
+
+The numbers were measured before Monocarta could start a second map. Runs that never lose the camera
+for 30 frames give the same result as before; see [docs/findings.md](docs/findings.md).
 
 **Research question:** under low light, how much accuracy do learned features (ALIKED + LightGlue)
 gain over ORB, and what do they cost in speed?
@@ -450,6 +461,7 @@ Future work: reliable mapping in the background, and IMU or stereo input.
 | "The start screen needs Tk" | Install it as the message says, or use `apps/run_slam.py`, which works without it |
 | "looking for a start" does not end | The video needs sideways motion and texture near its beginning |
 | The status says "lost" | Go back to a place seen before, walk more slowly, use more light |
+| "2 without a connection; only the longest is saved" | The camera was lost and never came back to a place of the first map. Film such a place again before the end |
 | You want to know why it was lost | See the end of the output, or `frames.csv` in the results folder |
 | The map looks bent | Calibrate the camera and use its profile; do not change the zoom between recordings |
 | "the aspect ratio differs" | The profile was made with another image format. Calibrate again in the format of the video |

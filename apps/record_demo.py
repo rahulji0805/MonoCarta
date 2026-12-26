@@ -3,6 +3,7 @@
 import argparse
 import logging
 import os
+import sys
 from dataclasses import replace
 from pathlib import Path
 
@@ -37,6 +38,8 @@ def main() -> None:
     logging.basicConfig(level=logging.INFO, format="%(message)s")
 
     config = load_config(args.config)
+    # All frames are drawn in the coordinates of the final map, so there must be only one.
+    config.setdefault("tracker", {})["frames_before_new_map"] = sys.maxsize
     slam = build_slam(config, keep_images=True)
     cloud = None if args.no_display_cloud else DisplayCloud(slam.camera)
     snapshots, timestamps, path = [], [], []

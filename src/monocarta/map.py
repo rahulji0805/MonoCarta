@@ -5,7 +5,7 @@ from dataclasses import dataclass
 import numpy as np
 
 from monocarta.features import Features
-from monocarta.geometry import invert_pose
+from monocarta.geometry import Sim3, invert_pose, make_pose
 
 NO_POINT = -1
 
@@ -32,7 +32,7 @@ class KeyFrame(TrackedFrame):
 
     id: int = -1
     image: np.ndarray | None = None  # BGR, kept for the display cloud only
-    scale: float = 1.0  # accumulated loop-closure scale; rescales frames attached to it
+    scale: float = 1.0  # accumulated by loop closures and joins; rescales attached frames
 
     @property
     def center_w(self) -> np.ndarray:
@@ -132,6 +132,37 @@ class SlamMap:
     def remove_keyframe(self, keyframe_id: int) -> KeyFrame:
         """Take a keyframe out of the map. Its points stay."""
         return self.keyframes.pop(keyframe_id)
+
+    def absorb(self, other: "SlamMap", S_self_other: Sim3) -> int:
+        """Move everything from another map into this one, which keeps its own coordinates.
+
+        Keyframe objects stay the same, but get new IDs, as do the points. The place where both
+        maps overlap then has every point twice. Returns the number added to the point IDs.
+        """
+        scale, R, t = S_self_other
+        point_offset, keyframe_offset = len(self.positions), self._next_keyframe_id
+        for keyframe in other.keyframes.values():
+            keyframe.id += keyframe_offset
+            keyframe.point_ids[keyframe.tracked] += point_offset
+            # x_cam and scale * x_cam project alike, so the pose stays rigid in the new units.
+            R_cam_self = keyframe.T_cw[:3, :3] @ R.T
+            keyframe.T_cw = make_pose(R_cam_self, scale * keyframe.T_cw[:3, 3] - R_cam_self @ t)
+            keyframe.scale *= scale
+            self.keyframes[keyframe.id] = keyframe
+        self._next_keyframe_id += other._next_keyframe_id
+        replaced_by = other.replaced_by.copy()
+        replaced_by[replaced_by != NO_POINT] += point_offset
+        self.positions = np.vstack([self.positions, scale * other.positions @ R.T + t])
+        self.descriptors = np.vstack([self.descriptors, other.descriptors])
+        self.colors = np.vstack([self.colors, other.colors])
+        self.normals = np.vstack([self.normals, other.normals @ R.T])
+        self.world_sizes = np.r_[self.world_sizes, scale * other.world_sizes]
+        self.alive = np.r_[self.alive, other.alive]
+        self.visible_count = np.r_[self.visible_count, other.visible_count]
+        self.found_count = np.r_[self.found_count, other.found_count]
+        self.created_by = np.r_[self.created_by, other.created_by + keyframe_offset]
+        self.replaced_by = np.r_[self.replaced_by, replaced_by]
+        return point_offset
 
     def resolve(self, ids: np.ndarray) -> np.ndarray:
         """Follow merges and turn dead points into NO_POINT. Used for IDs held by frames."""

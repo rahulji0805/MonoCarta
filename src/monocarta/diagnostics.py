@@ -82,13 +82,14 @@ class FrameRow:
     relocalization: str
     map_discarded: bool
     milliseconds: float
+    in_other_map: bool = False  # it has a pose, but in a map that was not joined to the saved one
 
 
 @dataclass(frozen=True)
 class LostInterval:
     """Consecutive frames without a pose."""
 
-    kind: str  # "no map yet", "lost" or "map discarded"
+    kind: str  # "no map yet", "lost", "map discarded" or "in another map"
     first: int  # frame index
     last: int
     seconds: float
@@ -124,10 +125,10 @@ class TrackingLog:
             )
         )
 
-    def finish(self, has_pose: Iterable[bool]) -> None:
+    def finish(self, has_pose: Iterable[bool], in_other_map: Iterable[bool]) -> None:
         """Replace the poses known at the time by those of the final trajectory."""
-        for row, known in zip(self.rows, has_pose, strict=True):
-            row.has_pose = bool(known)
+        for row, known, other in zip(self.rows, has_pose, in_other_map, strict=True):
+            row.has_pose, row.in_other_map = bool(known), bool(other)
 
     def write_csv(self, path: Path) -> None:
         """One line per frame, with a header."""
@@ -151,6 +152,8 @@ class TrackingLog:
 
     @staticmethod
     def _kind(row: FrameRow) -> str:
+        if row.in_other_map:
+            return "in another map"
         if row.status == "TRACKING" or row.map_discarded:
             return "map discarded"
         return "lost" if row.status == "LOST" else "no map yet"
@@ -163,8 +166,9 @@ class TrackingLog:
         if kind == "lost":
             recovery = "not recovered"
             if after is not None:
-                recovery = f"recovered at frame {after.frame}"
-                recovery += f" ({after.relocalization})" if after.relocalization else ""
+                recovery = f"new map from frame {after.frame}"
+                if after.relocalization:
+                    recovery = f"recovered at frame {after.frame} ({after.relocalization})"
         elif kind == "map discarded":
             reason = next((self.rows[i].reason for i in indices if self.rows[i].reason), "")
         end = after.timestamp if after is not None else last.timestamp

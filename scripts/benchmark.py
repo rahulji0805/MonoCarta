@@ -177,6 +177,7 @@ def execute(run: Run, path: Path | None = None) -> None:
         raise RuntimeError(f"the power settings changed during {run.path.stem}; run it again")
 
     total = len(milliseconds)
+    slam.finish()
     trajectory = slam.trajectory()
     record = {
         **asdict(run),

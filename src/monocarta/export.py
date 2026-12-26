@@ -142,6 +142,7 @@ def describe_run(slam: Slam, config: dict[str, Any]) -> dict[str, Any]:
         },
         "keyframes": len(slam.map.keyframes),
         "loops_closed": len(slam.loop_closer.closed),
+        "maps_left_out": len(slam.maps) - 1,  # never connected to the exported one
         "camera": {"source": camera_source(config), **asdict(slam.camera)},
         "coordinates": COORDINATES,
         "scale": SCALE,

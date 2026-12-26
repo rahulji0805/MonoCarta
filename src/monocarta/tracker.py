@@ -26,6 +26,7 @@ class TrackerConfig:
     min_keyframe_gap: int = 3  # frames
     max_keyframe_gap: int = 20  # frames
     keyframe_point_ratio: float = 0.6
+    frames_before_new_map: int = 30  # without a pose; until then only known places are searched
     seed: int = 0
 
 
@@ -64,24 +65,30 @@ class Tracker:
             self._explain_failure(frame)
         return found
 
-    def relocalize(self, frame: TrackedFrame, slam_map: SlamMap, max_candidates: int = 4) -> bool:
-        """Find the pose without any prediction, by recognizing a known keyframe."""
+    def relocalize(
+        self, frame: TrackedFrame, maps: list[SlamMap], max_candidates: int = 4
+    ) -> tuple[SlamMap, KeyFrame] | None:
+        """Find the pose without any prediction, by recognizing a keyframe of any map.
+
+        Returns that map and the keyframe.
+        """
         self.report = TrackingReport(relocalization_tried=True)
-        keyframes = list(slam_map.keyframes.values())
+        known = [(slam_map, k) for slam_map in maps for k in slam_map.keyframes.values()]
         votes = self.matcher.similarity_votes(
-            frame.features, [k.features.descriptors[k.tracked] for k in keyframes]
+            frame.features, [k.features.descriptors[k.tracked] for _, k in known]
         )
         for index in np.argsort(-votes)[:max_candidates]:
-            if self._track_from_keyframe(
-                frame, slam_map, keyframes[index]
-            ) and self._track_local_map(frame, slam_map, self.config.min_inliers_relocalize):
+            slam_map, keyframe = known[index]
+            if self._track_from_keyframe(frame, slam_map, keyframe) and self._track_local_map(
+                frame, slam_map, self.config.min_inliers_relocalize
+            ):
                 self.last_frame = frame
                 self.velocity = np.eye(4)
                 self.report.succeed("relocalization")
-                self.report.relocalized_with = keyframes[index].id
-                return True
+                self.report.relocalized_with = keyframe.id
+                return slam_map, keyframe
         self._explain_failure(frame)
-        return False
+        return None
 
     def _explain_failure(self, frame: TrackedFrame) -> None:
         """With hardly any keypoints, every attempt had to fail: name the cause, not the effect."""

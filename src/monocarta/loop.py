@@ -1,4 +1,5 @@
 """Loop closure: recognize a known place, measure the drift, and spread the correction.
+The same recognition joins two maps that were started separately.
 
 Monocular maps drift in scale as well as in position, so the correction is a similarity
 transform. See Strasdat et al., "Scale Drift-Aware Large Scale Monocular SLAM", RSS 2010.
@@ -55,45 +56,100 @@ class LoopMatch:
     old: KeyFrame
     S_current_old: Sim3  # maps old camera coordinates to current camera coordinates
     current_ids: np.ndarray  # (M,) duplicate points as known by the current keyframe
-    old_ids: np.ndarray  # (M,) the same points as known by the old part of the map
+    old_ids: np.ndarray  # (M,) the same points as known by the old part of the map, or old map
+
+
+class _Confirmation:
+    """Counts keyframes in a row that find the same place."""
+
+    def __init__(self) -> None:
+        self.count = 0
+        self.place: KeyFrame | None = None  # found by the last keyframe
+
+    def add(self, old_map: SlamMap, match: LoopMatch | None) -> int:
+        """Take the result of the next keyframe. Returns how many agree so far."""
+        if match is None:
+            self.count = 0
+            return 0
+        same_place = self.count > 0 and self._overlap(old_map, match.old)
+        self.count = self.count + 1 if same_place else 1
+        self.place = match.old
+        return self.count
+
+    def _overlap(self, old_map: SlamMap, old: KeyFrame) -> bool:
+        if old_map.keyframes.get(self.place.id) is not self.place:
+            return False
+        return self.place.id in old_map.shared_points(old.point_ids)
 
 
 class LoopCloser:
-    """Checks every new keyframe for a loop."""
+    """Checks every new keyframe for a loop, and for places of other maps."""
 
     def __init__(self, camera: Camera, matcher: Matcher, config: LoopConfig) -> None:
         self.camera = camera
         self.matcher = matcher
         self.config = config
-        self.previous_match: int | None = None  # old keyframe ID found by the last keyframe
-        self.agreeing = 0
-        self.last_loop_id = -(10**9)
         self.closed: list[tuple[int, int]] = []  # frame indices (current, old)
+        self.restart()
+
+    def restart(self, last_loop_id: int = -(10**9)) -> None:
+        """Forget unconfirmed places, because tracking continues in another map."""
+        self.last_loop_id = last_loop_id
+        self.loop = _Confirmation()
+        self.join = _Confirmation()
 
     def process(self, slam_map: SlamMap, mapper: LocalMapper, keyframe: KeyFrame) -> bool:
         """Detect and close a loop. Returns True if the map was changed."""
         if keyframe.id - self.last_loop_id < 10:
             return False
         match = self.detect(slam_map, keyframe)
-        if match is None:
-            self.agreeing = 0
-            return False
-        same_place = self.agreeing > 0 and self._overlap(slam_map, match.old.id)
-        self.agreeing = self.agreeing + 1 if same_place else 1
-        self.previous_match = match.old.id
-        if self.agreeing < self.config.confirmations:
+        if self.loop.add(slam_map, match) < self.config.confirmations:
             return False
         self._close(slam_map, mapper, keyframe, match)
-        self.agreeing = 0
+        self.loop = _Confirmation()
         self.last_loop_id = keyframe.id
         self.closed.append((keyframe.index, match.old.index))
         return True
 
-    def _overlap(self, slam_map: SlamMap, old_id: int) -> bool:
-        if self.previous_match not in slam_map.keyframes:
-            return False
-        ids = slam_map.keyframes[old_id].point_ids
-        return self.previous_match in slam_map.shared_points(ids)
+    def join_maps(
+        self, maps: list[SlamMap], slam_map: SlamMap, mapper: LocalMapper, keyframe: KeyFrame
+    ) -> tuple[SlamMap, SlamMap] | None:
+        """Join the current map with another one if the keyframe shows a place of it.
+
+        `maps` is in order of age. The older map takes in the newer one. Returns both, or None.
+        """
+        others = [m for m in maps if m is not slam_map]
+        found = self._detect_other(slam_map, keyframe, others)
+        other, match = found or (slam_map, None)
+        if self.join.add(other, match) < self.config.confirmations:
+            return None
+        old, current_ids, old_ids = match.old, match.current_ids, match.old_ids
+        logger.info(
+            "join: frame %d sees the place of frame %d in another map (scale %.3f, %d points)",
+            keyframe.index,
+            old.index,
+            match.S_current_old.scale,
+            len(current_ids),
+        )
+        S_current_other = _between_worlds(keyframe, match)
+        older, newer = (m for m in maps if m is slam_map or m is other)
+        if older is slam_map:
+            old_ids = old_ids + older.absorb(newer, S_current_other)
+        else:
+            current_ids = current_ids + older.absorb(newer, _invert(S_current_other))
+        self._merge_places(older, mapper, keyframe, old, current_ids, old_ids)
+        return older, newer
+
+    def _detect_other(
+        self, slam_map: SlamMap, keyframe: KeyFrame, others: list[SlamMap]
+    ) -> tuple[SlamMap, LoopMatch] | None:
+        connected = self._connected(slam_map, keyframe)
+        for other in others:
+            old = list(other.keyframes.values())
+            match = self._recognize(slam_map, keyframe, connected, other, old)
+            if match is not None:
+                return other, match
+        return None
 
     def detect(self, slam_map: SlamMap, keyframe: KeyFrame) -> LoopMatch | None:
         """Find an old keyframe that shows the same place and survives geometric checks."""
@@ -103,8 +159,17 @@ class LoopCloser:
             for k in slam_map.keyframes.values()
             if k.id not in connected and keyframe.id - k.id >= self.config.min_keyframe_gap
         ]
-        if not old:
-            return None
+        return self._recognize(slam_map, keyframe, connected, slam_map, old) if old else None
+
+    def _recognize(
+        self,
+        slam_map: SlamMap,
+        keyframe: KeyFrame,
+        connected: list[int],
+        old_map: SlamMap,
+        old: list[KeyFrame],
+    ) -> LoopMatch | None:
+        """Find the place of the keyframe among keyframes of `old_map`, often the same map."""
         neighbours = [slam_map.keyframes[k] for k in connected if k != keyframe.id][:5]
         votes = self._votes(keyframe, old)
         # How many votes an overlap yields depends on the scene, so neighbours set the bar.
@@ -112,7 +177,7 @@ class LoopCloser:
         for index in np.argsort(-votes)[: self.config.candidates]:
             if votes[index] < max(bar, self.config.min_ransac_inliers):
                 break
-            match = self._verify(slam_map, keyframe, old[index])
+            match = self._verify(slam_map, keyframe, old_map, old[index])
             if match is not None:
                 return match
         return None
@@ -130,7 +195,9 @@ class LoopCloser:
         shared = slam_map.shared_points(keyframe.point_ids)
         return [k for k, count in shared.items() if count >= self.config.min_shared_points]
 
-    def _verify(self, slam_map: SlamMap, current: KeyFrame, old: KeyFrame) -> LoopMatch | None:
+    def _verify(
+        self, slam_map: SlamMap, current: KeyFrame, old_map: SlamMap, old: KeyFrame
+    ) -> LoopMatch | None:
         """Locate the current keyframe in the old part of the map, in old units.
 
         This needs 3D points on the old side only. Requiring them on both sides would throw
@@ -139,17 +206,19 @@ class LoopCloser:
         matches = self.matcher.match(current.features, old.features)
         ids = old.point_ids[matches[:, 1]]
         matches, ids = matches[ids != NO_POINT], ids[ids != NO_POINT]
-        solution = self._locate(slam_map, current, ids, matches[:, 0])
+        solution = self._locate(old_map, current, ids, matches[:, 0])
         if solution is None or np.count_nonzero(solution[1]) < self.config.min_ransac_inliers:
             return None
 
         # A true loop explains many of the points around the old keyframe.
-        ids, indices = self._search_neighbourhood(slam_map, current, old, solution[0])
-        solution = self._locate(slam_map, current, ids, indices)
+        known = current.point_ids if old_map is slam_map else np.empty(0, int)
+        ids, indices = self._search_neighbourhood(old_map, current, old, solution[0], known)
+        solution = self._locate(old_map, current, ids, indices)
         if solution is None or np.count_nonzero(solution[1]) < self.config.min_total_matches:
             return None
         T_cw_old, inliers = solution
-        return self._measure_scale(slam_map, current, old, T_cw_old, ids[inliers], indices[inliers])
+        ids, indices = ids[inliers], indices[inliers]
+        return self._measure_scale(slam_map, current, old_map, old, T_cw_old, ids, indices)
 
     def _locate(
         self, slam_map: SlamMap, current: KeyFrame, ids: np.ndarray, indices: np.ndarray
@@ -164,11 +233,19 @@ class LoopCloser:
         )
 
     def _search_neighbourhood(
-        self, slam_map: SlamMap, current: KeyFrame, old: KeyFrame, T_cw_old: np.ndarray
+        self,
+        slam_map: SlamMap,
+        current: KeyFrame,
+        old: KeyFrame,
+        T_cw_old: np.ndarray,
+        known_ids: np.ndarray,
     ) -> tuple[np.ndarray, np.ndarray]:
-        """Points around the old keyframe that appear in the current one: IDs, feature indices."""
+        """Points around the old keyframe that appear in the current one: IDs, feature indices.
+
+        `slam_map` is the map of the old keyframe. Points in `known_ids` are left out.
+        """
         neighbours = list(slam_map.shared_points(old.point_ids))[:10]
-        ids = np.setdiff1d(slam_map.points_seen_by(neighbours), current.point_ids)
+        ids = np.setdiff1d(slam_map.points_seen_by(neighbours), known_ids)
         pixels, sizes, visible = predict_view(
             self.camera, slam_map, ids, T_cw_old, current.features.has_scale
         )
@@ -186,19 +263,20 @@ class LoopCloser:
         self,
         slam_map: SlamMap,
         current: KeyFrame,
+        old_map: SlamMap,
         old: KeyFrame,
         T_cw_old: np.ndarray,
         old_ids: np.ndarray,
         indices: np.ndarray,
     ) -> LoopMatch | None:
-        """Scale drift: compare the depths of points that exist in both parts of the map."""
+        """Scale drift: compare the depths of points that exist in both parts, or both maps."""
         current_ids = current.point_ids[indices]
         known = current_ids != NO_POINT
         old_ids, current_ids = old_ids[known], current_ids[known]
         if len(old_ids) < self.config.min_common_points:
             return None
         depth_current = transform_points(current.T_cw, slam_map.positions[current_ids])[:, 2]
-        depth_old = transform_points(T_cw_old, slam_map.positions[old_ids])[:, 2]
+        depth_old = transform_points(T_cw_old, old_map.positions[old_ids])[:, 2]
         ratios = depth_current / depth_old
         scale = float(np.median(ratios))
         # Depths of single points are noisy, but a real scale makes most of them agree.
@@ -220,18 +298,43 @@ class LoopCloser:
             len(match.current_ids),
         )
         correct_drift(slam_map, current, match, self.config.min_edge_points)
-        old_ids, first = np.unique(match.old_ids, return_index=True)
-        duplicates = match.current_ids[first]
+        self._merge_places(slam_map, mapper, current, match.old, match.current_ids, match.old_ids)
+
+    def _merge_places(
+        self,
+        slam_map: SlamMap,
+        mapper: LocalMapper,
+        current: KeyFrame,
+        old: KeyFrame,
+        current_ids: np.ndarray,
+        old_ids: np.ndarray,
+    ) -> None:
+        """Merge the points of a place that is in the map twice, then refine the whole map."""
+        old_ids, first = np.unique(old_ids, return_index=True)
+        duplicates = current_ids[first]
         clean = ~np.isin(duplicates, old_ids)
         slam_map.merge_points(duplicates[clean], old_ids[clean])
         # The two visits now coincide, so their remaining duplicates can be merged too.
         recent = [slam_map.keyframes[k] for k in list(slam_map.shared_points(current.point_ids))]
-        around_old = list(slam_map.shared_points(match.old.point_ids))[:8]
+        around_old = list(slam_map.shared_points(old.point_ids))[:8]
         for keyframe in recent[:8]:
             for old_id in around_old:
                 if old_id != keyframe.id:
                     mapper.fuse(slam_map, source=slam_map.keyframes[old_id], target=keyframe)
         optimize_map(self.camera, slam_map, list(slam_map.keyframes), [], self.config.ba_iterations)
+
+
+def _between_worlds(current: KeyFrame, match: LoopMatch) -> Sim3:
+    """From the world of the old keyframe to that of the current one, S_current_old."""
+    scale, R, t = match.S_current_old
+    R_current_old = current.T_cw[:3, :3].T @ R @ match.old.T_cw[:3, :3]
+    moved = scale * R @ match.old.T_cw[:3, 3] + t - current.T_cw[:3, 3]
+    return Sim3(scale, R_current_old, current.T_cw[:3, :3].T @ moved)
+
+
+def _invert(similarity: Sim3) -> Sim3:
+    scale, R, t = similarity
+    return Sim3(1 / scale, R.T, -R.T @ t / scale)
 
 
 def correct_drift(
