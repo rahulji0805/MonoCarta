@@ -3,7 +3,7 @@ import numpy as np
 from monocarta.camera import Camera
 from monocarta.features import Features
 from monocarta.loop import LoopCloser, LoopConfig
-from monocarta.map import KeyFrame
+from monocarta.map import KeyFrame, SlamMap
 from monocarta.matching import DescriptorMatcher
 from monocarta.tracker import _scale_velocity
 
@@ -71,3 +71,29 @@ def test_matching_caches_kdtree_in_features_cache():
     first_tree = feat.cache["kdtree"]
     DescriptorMatcher().match_projected(d, kps, np.ones(20), 5.0, feat)
     assert feat.cache["kdtree"] is first_tree
+
+
+def test_recognize_uses_consistent_metric_when_descriptors_are_mixed():
+    camera = Camera(fx=500, fy=500, cx=320, cy=240, width=640, height=480)
+    rng = np.random.default_rng(3)
+    d = rng.integers(0, 256, (40, 32), dtype=np.uint8)
+    unit = np.array([1.0, 0.0, 0.0])
+
+    for old_has_global, nb_has_global in ((True, False), (False, True)):
+        closer = LoopCloser(camera, DescriptorMatcher(), LoopConfig())
+        tried: list[int] = []
+
+        def _record(_map, _kf, _omap, candidate, log=tried):
+            log.append(candidate.id)
+            return None
+
+        closer._verify = _record
+
+        slam_map = SlamMap()
+        nb = _make_kf(1, d, unit if nb_has_global else None)
+        old = _make_kf(2, d, unit if old_has_global else None)
+        query = _make_kf(3, d, unit)
+        slam_map.keyframes = {1: nb, 2: old, 3: query}
+
+        closer._recognize(slam_map, query, [1], slam_map, [old])
+        assert tried == [2]

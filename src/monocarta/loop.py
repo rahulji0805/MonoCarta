@@ -172,10 +172,12 @@ class LoopCloser:
     ) -> LoopMatch | None:
         """Find the place of the keyframe among keyframes of `old_map`, often the same map."""
         neighbours = [slam_map.keyframes[k] for k in connected if k != keyframe.id][:5]
-        votes = self._votes(keyframe, old)
-        using_global = _has_global_descriptors(keyframe, old)
+        using_global = _has_global_descriptors(keyframe, old + neighbours)
+        votes = self._votes(keyframe, old, use_global=using_global)
         # How many votes an overlap yields depends on the scene, so neighbours set the bar.
-        bar = self.config.min_vote_ratio * self._votes(keyframe, neighbours).max(initial=0)
+        bar = self.config.min_vote_ratio * self._votes(
+            keyframe, neighbours, use_global=using_global
+        ).max(initial=0)
         floor = (
             self.config.min_global_similarity if using_global else self.config.min_ransac_inliers
         )
@@ -187,8 +189,12 @@ class LoopCloser:
                 return match
         return None
 
-    def _votes(self, keyframe: KeyFrame, others: list[KeyFrame]) -> np.ndarray:
-        if _has_global_descriptors(keyframe, others):
+    def _votes(
+        self, keyframe: KeyFrame, others: list[KeyFrame], use_global: bool | None = None
+    ) -> np.ndarray:
+        if use_global is None:
+            use_global = _has_global_descriptors(keyframe, others)
+        if use_global:
             query = keyframe.features.cache["global_descriptor"]
             other_vecs = np.stack([k.features.cache["global_descriptor"] for k in others])
             return np.clip(other_vecs @ query, 0.0, 1.0)

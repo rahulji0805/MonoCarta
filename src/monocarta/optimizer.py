@@ -5,6 +5,7 @@ Method: Triggs et al., "Bundle Adjustment - A Modern Synthesis", 2000.
 
 import atexit
 import os
+import threading
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 
@@ -25,22 +26,28 @@ _MIN_ENTRIES_FOR_THREADS = 300_000  # adjusting a whole map; a local window is f
 _MIN_POSE_POINTS = 4  # a pose has 6 unknowns, and 3 points leave no redundancy
 _POOL: ThreadPoolExecutor | None = None
 _POOL_THREADS = 0
+_POOL_LOCK = threading.Lock()
 
 
 def _get_pool(threads: int) -> ThreadPoolExecutor:
     global _POOL, _POOL_THREADS
-    if _POOL is None or _POOL_THREADS != threads:
-        if _POOL is not None:
-            _POOL.shutdown(wait=False)
-        _POOL = ThreadPoolExecutor(threads)
-        _POOL_THREADS = threads
-    return _POOL
+    with _POOL_LOCK:
+        if _POOL is None or _POOL_THREADS != threads:
+            if _POOL is not None:
+                _POOL.shutdown(wait=False)
+            _POOL = ThreadPoolExecutor(threads)
+            _POOL_THREADS = threads
+        return _POOL
 
 
 @atexit.register
 def _shutdown_pool() -> None:
-    if _POOL is not None:
-        _POOL.shutdown(wait=False)
+    global _POOL, _POOL_THREADS
+    with _POOL_LOCK:
+        if _POOL is not None:
+            _POOL.shutdown(wait=False)
+            _POOL = None
+            _POOL_THREADS = 0
 
 
 def reprojection_jacobians(

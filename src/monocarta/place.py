@@ -39,7 +39,7 @@ class EigenPlacesExtractor:
         self.device = pick_device()
         if model is None:
             model = torch.hub.load(
-                "gmberton/eigenplaces",
+                "gmberton/EigenPlaces:a2969f71d5ea31017443af490b15273ca4c50af1",
                 "get_trained_model",
                 backbone=backbone,
                 fc_output_dim=fc_output_dim,

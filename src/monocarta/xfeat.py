@@ -31,7 +31,7 @@ class XFeatExtractor:
         self.device = pick_device()
         if model is None:
             model = torch.hub.load(
-                "verlab/accelerated_features",
+                "verlab/accelerated_features:e92685f57f8318b18725c5c8c0bd28c7fe188d9a",
                 "XFeat",
                 pretrained=True,
                 top_k=num_features,

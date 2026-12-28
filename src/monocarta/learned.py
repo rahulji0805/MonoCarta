@@ -14,6 +14,8 @@ from monocarta.camera import Camera
 from monocarta.features import Features, sample_colors
 from monocarta.matching import NO_MATCHES, DescriptorMatcher, EpipolarGate
 
+_LIGHTGLUE_KEYS = ("keypoints", "descriptors", "image_size")
+
 
 class AlikedExtractor:
     """ALIKED keypoints at the original image size (or optional `resize`). Single scale."""
@@ -54,7 +56,7 @@ class AlikedExtractor:
             colors=sample_colors(image, raw),
             has_scale=False,
             # LightGlue needs the same data again, so leave a copy on the GPU.
-            cache={k: output[k] for k in ("keypoints", "descriptors", "image_size")},
+            cache={k: output[k] for k in _LIGHTGLUE_KEYS},
         )
 
 
@@ -83,8 +85,10 @@ class LightGlueMatcher(DescriptorMatcher):
         """Match two images, then drop pairs that the gate forbids."""
         if len(a) == 0 or len(b) == 0:
             return NO_MATCHES
+        image0 = {k: a.cache[k] for k in _LIGHTGLUE_KEYS}
+        image1 = {k: b.cache[k] for k in _LIGHTGLUE_KEYS}
         with autocast(self.device, self.use_amp):
-            output = self.network({"image0": a.cache, "image1": b.cache})
+            output = self.network({"image0": image0, "image1": image1})
         matches = output["matches"][0].cpu().numpy().astype(np.int64)
         if gate is not None:
             rows, cols = matches.T
