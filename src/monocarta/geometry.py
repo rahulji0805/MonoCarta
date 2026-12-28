@@ -70,7 +70,7 @@ def umeyama_sim3(points_src: np.ndarray, points_dst: np.ndarray) -> Sim3:
     reflection would fit better. Points in one plane are valid input.
 
     Reference: S. Umeyama, "Least-squares estimation of transformation parameters between
-    two point patterns", IEEE TPAMI 13(4), 1991. Conventions: spec section 4, trap 3.
+    two point patterns", IEEE TPAMI 13(4), 1991.
 
     Args:
         points_src: (N, 3) points in the src frame.

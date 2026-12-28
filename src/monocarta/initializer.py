@@ -91,7 +91,6 @@ def estimate_two_view(
     pixels2 = features2.keypoints[matches[:, 1]]
     sigmas1 = features1.sizes[matches[:, 0]]
     sigmas2 = features2.sizes[matches[:, 1]]
-    # Cheap test first: with nearly identical images there is nothing to triangulate.
     if np.median(np.linalg.norm(pixels1 - pixels2, axis=1)) < 0.01 * camera.width:
         return None
 
@@ -117,7 +116,6 @@ def estimate_two_view(
     cosines = parallax_cosines(points[good], np.zeros(3), invert_pose(T_21)[:3, 3])
     if np.median(cosines) > np.cos(np.deg2rad(config.min_parallax_deg)):
         return None
-    # Monocular scale is arbitrary; median depth 1 keeps the numbers well conditioned.
     scale = 1.0 / np.median(points[good, 2])
     T_21 = make_pose(T_21[:3, :3], scale * T_21[:3, 3])
     return TwoViewResult(T_21, scale * points[good], matches[good])
@@ -128,7 +126,7 @@ def _candidate_poses(
 ) -> list[np.ndarray]:
     """All poses T_21 (translation of length 1) allowed by the essential matrix or homography."""
     poses = []
-    # OpenCV's RANSAC ignores cv2.setRNGSeed; shuffling makes the seed count (see tracker.py).
+    # OpenCV's RANSAC ignores cv2.setRNGSeed; shuffling makes the seed count (see optimizer.py).
     order = np.random.default_rng(seed).permutation(len(pixels1))
     pixels1, pixels2 = pixels1[order], pixels2[order]
     E, _ = cv2.findEssentialMat(pixels1, pixels2, camera.K, cv2.RANSAC, 0.999, 1.0)

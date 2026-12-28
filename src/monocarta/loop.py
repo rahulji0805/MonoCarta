@@ -219,7 +219,6 @@ class LoopCloser:
         if solution is None or np.count_nonzero(solution[1]) < self.config.min_ransac_inliers:
             return None
 
-        # A true loop explains many of the points around the old keyframe.
         known = current.point_ids if old_map is slam_map else np.empty(0, int)
         ids, indices = self._search_neighbourhood(old_map, current, old, solution[0], known)
         solution = self._locate(old_map, current, ids, indices)
@@ -323,7 +322,6 @@ class LoopCloser:
         duplicates = current_ids[first]
         clean = ~np.isin(duplicates, old_ids)
         slam_map.merge_points(duplicates[clean], old_ids[clean])
-        # The two visits now coincide, so their remaining duplicates can be merged too.
         recent = [slam_map.keyframes[k] for k in list(slam_map.shared_points(current.point_ids))]
         around_old = list(slam_map.shared_points(old.point_ids))[:8]
         for keyframe in recent[:8]:
@@ -380,7 +378,6 @@ def correct_drift(
         owner[ids[owner[ids] == -1]] = row
     point_ids = point_ids[owner[point_ids] >= 0]
     rows = owner[point_ids]
-    # Points keep their place relative to the keyframe that owns them, up to its new scale.
     points_cam = (
         np.einsum("nij,nj->ni", poses[rows, :3, :3], slam_map.positions[point_ids])
         + poses[rows, :3, 3]

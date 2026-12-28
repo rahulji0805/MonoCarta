@@ -23,7 +23,6 @@ from monocarta.tracker import Tracker, TrackerConfig, needs_keyframe
 
 logger = logging.getLogger(__name__)
 
-# A map that fails within its first second was probably initialized wrongly.
 _MIN_MAP_AGE = 30  # frames
 
 
@@ -80,7 +79,7 @@ class Slam:
         self.loop_closer = LoopCloser(camera, matcher, loop_config or LoopConfig())
         self.mapper.on_keyframe_removed = self._reattach_frames
         self.keep_images = keep_images
-        self.map = SlamMap()  # the one in use
+        self.map = SlamMap()
         self.maps = [self.map]  # oldest first; the others wait until their place is seen again
         self.status = Status.INITIALIZING
         self.reference: KeyFrame | None = None
@@ -121,7 +120,7 @@ class Slam:
             else:
                 is_keyframe = self._try_new_map(current, image)
                 if is_keyframe:
-                    report = TrackingReport()  # the failed search does not matter any more
+                    report = TrackingReport()
         self._record(current)
         milliseconds = 1000 * (time.perf_counter() - start)
         return FrameResult(self.status, current, is_keyframe, milliseconds, report)
@@ -219,7 +218,6 @@ class Slam:
             changed = self._try_to_join(keyframe)
             if changed or self.loop_closer.process(self.map, self.mapper, keyframe):
                 self.tracker.velocity[:3, 3] *= keyframe.scale / scale_before
-        # Mapping refined the pose and added points; tracking continues from the result.
         current.T_cw = keyframe.T_cw.copy()
         current.point_ids = keyframe.point_ids.copy()
         self._set_reference(keyframe)
@@ -232,7 +230,7 @@ class Slam:
     def _try_to_join(self, keyframe: KeyFrame) -> bool:
         """Join the map in use with an older or newer one that shows the same place."""
         if len(self.maps) == 1 or keyframe.index - self.initialized_at < _MIN_MAP_AGE:
-            return False  # a young map may still turn out to be wrong
+            return False
         joined = self.loop_closer.join_maps(self.maps, self.map, self.mapper, keyframe)
         if joined is None:
             return False
@@ -351,7 +349,6 @@ def _build_frontend(camera: Camera, config: dict[str, Any]) -> tuple[FeatureExtr
         matcher_type = CudaDescriptorMatcher if use_cuda else DescriptorMatcher
         return OrbExtractor(camera, **config.get("extractor", {})), matcher_type(**matcher_config)
     if kind == "aliked_lightglue":
-        # Imported here because PyTorch is an optional and slow import.
         from monocarta.learned import AlikedExtractor, LightGlueMatcher
 
         return (

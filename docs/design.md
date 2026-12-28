@@ -23,7 +23,7 @@ FrameSource -> FeatureExtractor -> Matcher -> Tracker -> Map
 - The detailed cloud, the mesh and the display cloud are for looking only. They are never used for
   tracking or in the benchmark.
 - Bundle adjustment is written in NumPy, with a Schur complement. An own solver was preferred to a
-  general one from SciPy, which serves as the reference in the tests.
+  general one from SciPy, which is the reference in the tests.
 - Loop retrieval compares descriptors directly, without a trained vocabulary. That works for binary
   and float descriptors, and costs time in proportion to the number of keyframes.
 

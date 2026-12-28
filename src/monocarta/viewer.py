@@ -72,7 +72,6 @@ def _map_view(
     # Rerun puts the eye into a followed camera. The path and the frames around it, seen from
     # their own centre line, would then cover the picture.
     hidden = ["path", "keyframes", "rays"] if follow else []
-    # The desk is the floor, z points up, and the walk starts at negative y.
     return rrb.Spatial3DView(
         origin="map",
         contents=["+ $origin/**", *[f"- $origin/world/{name}/**" for name in hidden]],
@@ -125,7 +124,7 @@ class RerunViewer:
         centres (N, 3) up to this frame, and replaces the line drawn so far.
         """
         map_changed = slam_map is not self.shown_map
-        if map_changed:  # the first map, a new one, or an earlier one that was found again
+        if map_changed:
             self.shown_map = slam_map
             self.keyframe_updates = 0
             self.path.clear()

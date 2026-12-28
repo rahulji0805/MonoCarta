@@ -217,7 +217,6 @@ def main() -> None:
         keep_images=args.detailed or (show and args.display_cloud),
     )
     if show:
-        # Imported here so that Rerun is needed only when it is used.
         from monocarta.viewer import RerunViewer
 
         viewer = RerunViewer(slam.camera, args.save_rrd)
@@ -249,7 +248,7 @@ def main() -> None:
                 f"{np.mean(times[-100:]):6.1f} ms"
             )
 
-    stop.request()  # a webcam would go on otherwise
+    stop.request()
     map_changed = slam.finish()
     trajectory = slam.trajectory()
     if show and map_changed:
@@ -282,7 +281,6 @@ def main() -> None:
         print(timer.table())
     detailed = None
     if args.detailed:
-        # Imported here because PyTorch is optional.
         from monocarta.dense import dense_cloud
 
         print("detailed view    building")

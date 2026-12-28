@@ -130,7 +130,7 @@ class SceneRenderer:
         colors = np.broadcast_to(np.asarray(colors), (len(starts), 3))[keep]
         with np.errstate(divide="ignore", invalid="ignore"):
             t = (NEAR * 1.01 - a[:, 2]) / (b[:, 2] - a[:, 2])
-            cut = a + t[:, None] * (b - a)  # only used where one end is behind the near plane
+            cut = a + t[:, None] * (b - a)
         a, b = (
             np.where(a[:, 2:] > NEAR, a, cut),
             np.where(b[:, 2:] > NEAR, b, cut),
@@ -179,7 +179,6 @@ class SceneRenderer:
     ) -> None:
         w, h = self.camera.width, self.camera.height
         corners = self.camera.rays(np.array([[0, 0], [w, 0], [w, h], [0, h]], float))
-        # `depth` is in display units, which equal map units because the floor pose is rigid.
         corners_w = transform_points(
             invert_pose(T_cw), depth * np.column_stack([corners, np.ones(4)])
         )

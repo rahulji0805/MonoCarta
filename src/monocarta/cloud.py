@@ -50,7 +50,7 @@ def scene_size(points: np.ndarray) -> float:
 
 def clean_cloud(points: np.ndarray, colors: np.ndarray, config: CleanupConfig) -> CleanupResult:
     """Run the chosen filters in a fixed order: outliers, radius, voxels."""
-    size = scene_size(points)  # measured once, so that one filter does not change the next
+    size = scene_size(points)
     removed: dict[str, int] = {}
 
     def run(name: str, reduce: Callable[[], tuple[np.ndarray, np.ndarray]]) -> None:
@@ -96,9 +96,9 @@ def average_cells(
 def _is_outlier(points: np.ndarray, deviations: float, neighbours: int) -> np.ndarray:
     """Points whose mean distance to their neighbours is unusually large, (N,) bool."""
     if len(points) <= neighbours:
-        return np.zeros(len(points), bool)  # too few points to say what is usual
+        return np.zeros(len(points), bool)
     distances = cKDTree(points).query(points, k=neighbours + 1, workers=-1)[0]
-    means = distances[:, 1:].mean(axis=1)  # the nearest neighbour is the point itself
+    means = distances[:, 1:].mean(axis=1)
     return means > means.mean() + deviations * means.std()
 
 

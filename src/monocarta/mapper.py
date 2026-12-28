@@ -217,7 +217,6 @@ def optimize_map(
     for row, keyframe_id in enumerate(keyframe_ids):
         rejected = feature_index[is_outlier & (problem.camera_index == row)]
         slam_map.keyframes[keyframe_id].point_ids[rejected] = NO_POINT
-    # A point seen only once has no defined depth any more.
     too_few = slam_map.observation_counts()[point_ids] < 2
     slam_map.remove_points(point_ids[too_few])
     return result
