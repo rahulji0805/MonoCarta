@@ -37,6 +37,7 @@ class LoopConfig:
     min_keyframe_gap: int = 20  # keyframe IDs between the two visits
     candidates: int = 3
     min_vote_ratio: float = 0.3  # relative to the best overlapping keyframe
+    min_global_similarity: float = 0.20  # cosine floor when global descriptors are attached
     min_ransac_inliers: int = 20
     min_total_matches: int = 50  # after searching the whole old neighbourhood
     min_common_points: int = 15  # points known to both parts of the map, for the scale
@@ -172,10 +173,14 @@ class LoopCloser:
         """Find the place of the keyframe among keyframes of `old_map`, often the same map."""
         neighbours = [slam_map.keyframes[k] for k in connected if k != keyframe.id][:5]
         votes = self._votes(keyframe, old)
+        using_global = _has_global_descriptors(keyframe, old)
         # How many votes an overlap yields depends on the scene, so neighbours set the bar.
         bar = self.config.min_vote_ratio * self._votes(keyframe, neighbours).max(initial=0)
+        floor = (
+            self.config.min_global_similarity if using_global else self.config.min_ransac_inliers
+        )
         for index in np.argsort(-votes)[: self.config.candidates]:
-            if votes[index] < max(bar, self.config.min_ransac_inliers):
+            if votes[index] < max(bar, floor):
                 break
             match = self._verify(slam_map, keyframe, old_map, old[index])
             if match is not None:
@@ -183,6 +188,10 @@ class LoopCloser:
         return None
 
     def _votes(self, keyframe: KeyFrame, others: list[KeyFrame]) -> np.ndarray:
+        if _has_global_descriptors(keyframe, others):
+            query = keyframe.features.cache["global_descriptor"]
+            other_vecs = np.stack([k.features.cache["global_descriptor"] for k in others])
+            return np.clip(other_vecs @ query, 0.0, 1.0)
         descriptors = [k.features.descriptors[k.tracked] for k in others]
         return self.matcher.similarity_votes(keyframe.features, descriptors)
 
@@ -322,6 +331,14 @@ class LoopCloser:
                 if old_id != keyframe.id:
                     mapper.fuse(slam_map, source=slam_map.keyframes[old_id], target=keyframe)
         optimize_map(self.camera, slam_map, list(slam_map.keyframes), [], self.config.ba_iterations)
+
+
+def _has_global_descriptors(keyframe: KeyFrame, others: list[KeyFrame]) -> bool:
+    return (
+        bool(others)
+        and keyframe.features.cache.get("global_descriptor") is not None
+        and all(k.features.cache.get("global_descriptor") is not None for k in others)
+    )
 
 
 def _between_worlds(current: KeyFrame, match: LoopMatch) -> Sim3:

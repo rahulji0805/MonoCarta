@@ -122,8 +122,12 @@ class DescriptorMatcher:
         # Coarse keypoints are located less precisely, so they get a larger search radius.
         # Dividing by the largest size once lets the tree use a single radius.
         largest = float(predicted_sizes.max())
+        keypoint_tree = features.cache.get("kdtree")
+        if keypoint_tree is None:
+            keypoint_tree = cKDTree(features.keypoints)
+            features.cache["kdtree"] = keypoint_tree
         pairs = cKDTree(predicted_pixels).sparse_distance_matrix(
-            cKDTree(features.keypoints), radius * largest, output_type="ndarray"
+            keypoint_tree, radius * largest, output_type="ndarray"
         )
         points, candidates = pairs["i"], pairs["j"]
         keep = pairs["v"] <= radius * predicted_sizes[points]

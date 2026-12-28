@@ -57,7 +57,7 @@ def parse_arguments() -> argparse.Namespace:
     parser.add_argument("--output", default="runs/latest", help="folder for the results")
     parser.add_argument("--max-frames", type=int, help="stop early")
     parser.add_argument(
-        "--frontend", choices=["orb", "aliked_lightglue"], help="override the config"
+        "--frontend", choices=["orb", "aliked_lightglue", "xfeat"], help="override the config"
     )
     parser.add_argument("--viewer", action="store_true", help="open the live Rerun viewer")
     parser.add_argument("--save-rrd", metavar="FILE", help="write a Rerun recording instead")

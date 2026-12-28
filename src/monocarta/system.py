@@ -200,6 +200,7 @@ class Slam:
         second.point_ids = keyframe2.point_ids.copy()
         self.tracker.last_frame = second
         self.tracker.velocity = np.eye(4)
+        self.tracker.last_dt = None
         self._set_reference(keyframe2)
 
     def _maybe_add_keyframe(self, current: TrackedFrame, image: np.ndarray | None) -> bool:
@@ -356,5 +357,12 @@ def _build_frontend(camera: Camera, config: dict[str, Any]) -> tuple[FeatureExtr
         return (
             AlikedExtractor(camera, **config.get("extractor", {})),
             LightGlueMatcher(**config.get("matcher", {})),
+        )
+    if kind == "xfeat":
+        from monocarta.xfeat import XFeatExtractor, XFeatMatcher
+
+        return (
+            XFeatExtractor(camera, **config.get("extractor", {})),
+            XFeatMatcher(**config.get("matcher", {})),
         )
     raise ValueError(f"unknown frontend type: {kind!r}")

@@ -45,6 +45,7 @@ class _Views:
     colors: np.ndarray  # (V, H, W, 3) RGB uint8, undistorted
     gray: torch.Tensor  # (V, H, W)
     T_cw: torch.Tensor  # (V, 4, 4)
+    T_wc: torch.Tensor  # (V, 4, 4)
     K: torch.Tensor  # (3, 3)
     rays: torch.Tensor  # (H * W, 3), with z = 1
 
@@ -99,10 +100,12 @@ def _load_views(camera: Camera, keyframes: list[KeyFrame], width: int) -> _Views
     def to_device(array: np.ndarray) -> torch.Tensor:
         return torch.from_numpy(array.astype(np.float32)).to(device)
 
+    T_cw = to_device(np.stack([k.T_cw for k in keyframes]))
     return _Views(
         np.stack(colors),
         to_device(gray),
-        to_device(np.stack([k.T_cw for k in keyframes])),
+        T_cw,
+        torch.linalg.inv(T_cw),
         to_device(K),
         to_device(pixels @ np.linalg.inv(K).T),
     )
@@ -116,7 +119,7 @@ def _depth_map(
     unknown = torch.zeros(height, width, device=views.gray.device)
     keyframe = keyframes[index]
     points_w = slam_map.positions[keyframe.point_ids[keyframe.tracked]]
-    sources = _choose_sources(index, keyframes, points_w, config)
+    sources = _choose_sources(index, keyframes, points_w, len(slam_map.positions), config)
     if len(sources) < 2:
         return unknown
     near, far = np.percentile(transform_points(keyframe.T_cw, points_w)[:, 2], [1, 99])
@@ -125,7 +128,7 @@ def _depth_map(
     reference = views.gray[index][None, None]
     statistics = [(r, *_mean_and_variance(reference, r)) for r in config.patch_radii]
     # A pixel seen at depth z appears at K * (z * R * ray + t); only z changes in the loop.
-    T_sources_own = views.T_cw[sources] @ torch.linalg.inv(views.T_cw[index])
+    T_sources_own = views.T_cw[sources] @ views.T_wc[index]
     directions = views.rays @ (views.K @ T_sources_own[:, :3, :3]).mT
     shifts = (T_sources_own[:, :3, 3] @ views.K.T)[:, None]
     scores = []
@@ -156,17 +159,22 @@ def _depth_map(
 
 
 def _choose_sources(
-    index: int, keyframes: list[KeyFrame], points_w: np.ndarray, config: DenseConfig
+    index: int,
+    keyframes: list[KeyFrame],
+    points_w: np.ndarray,
+    num_points: int,
+    config: DenseConfig,
 ) -> list[int]:
     """Keyframes that see the same points from a moderately different direction."""
     own = keyframes[index]
     if len(points_w) == 0:
         return []
     middle = np.median(points_w, axis=0)
-    ids = own.point_ids[own.tracked]
+    is_wanted = np.zeros(num_points + 1, bool)  # last slot absorbs NO_POINT (-1)
+    is_wanted[own.point_ids[own.tracked]] = True
     differences = {}
     for j, other in enumerate(keyframes):
-        if j == index or np.count_nonzero(np.isin(ids, other.point_ids)) < 40:
+        if j == index or int(np.count_nonzero(is_wanted[other.point_ids])) < 40:
             continue
         a, b = own.center_w - middle, other.center_w - middle
         cosine = a @ b / (np.linalg.norm(a) * np.linalg.norm(b))
@@ -196,7 +204,7 @@ def _project(
     views: _Views, source: int, target: int, depth: torch.Tensor
 ) -> tuple[torch.Tensor, torch.Tensor]:
     """Where the pixels of one view appear in another: pixels (N, 2) and depths (N,)."""
-    T_target_source = views.T_cw[target] @ torch.linalg.inv(views.T_cw[source])
+    T_target_source = views.T_cw[target] @ views.T_wc[source]
     points = (views.rays * depth[:, None]) @ T_target_source[:3, :3].T + T_target_source[:3, 3]
     projected = points @ views.K.T
     return projected[:, :2] / projected[:, 2:].clamp(min=1e-6), points[:, 2]
@@ -222,7 +230,7 @@ def _mean_and_variance(images: torch.Tensor, radius: int) -> tuple[torch.Tensor,
 
 
 def _to_world(views: _Views, index: int, depth: torch.Tensor, keep: torch.Tensor) -> np.ndarray:
-    T_wc = torch.linalg.inv(views.T_cw[index])
+    T_wc = views.T_wc[index]
     points = (views.rays[keep] * depth[keep, None]) @ T_wc[:3, :3].T + T_wc[:3, 3]
     return points.cpu().numpy().astype(np.float64)
 

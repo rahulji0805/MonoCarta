@@ -9,17 +9,14 @@ import numpy as np
 import torch
 from lightglue import ALIKED, LightGlue
 
+from monocarta._torch import autocast, pick_device
 from monocarta.camera import Camera
 from monocarta.features import Features, sample_colors
 from monocarta.matching import NO_MATCHES, DescriptorMatcher, EpipolarGate
 
 
-def _pick_device() -> torch.device:
-    return torch.device("cuda" if torch.cuda.is_available() else "cpu")
-
-
 class AlikedExtractor:
-    """ALIKED keypoints at the original image size. It works at a single scale."""
+    """ALIKED keypoints at the original image size (or optional `resize`). Single scale."""
 
     def __init__(
         self,
@@ -27,10 +24,14 @@ class AlikedExtractor:
         num_features: int = 1024,
         detection_threshold: float = 0.01,
         keypoint_sigma_px: float = 1.0,
+        resize: int | None = None,
+        use_amp: bool = True,
     ) -> None:
         self.camera = camera
         self.keypoint_sigma_px = keypoint_sigma_px
-        self.device = _pick_device()
+        self.resize = resize
+        self.use_amp = use_amp
+        self.device = pick_device()
         self.network = ALIKED(
             max_num_keypoints=num_features, detection_threshold=detection_threshold
         )
@@ -41,9 +42,10 @@ class AlikedExtractor:
         """Detect and describe keypoints of a BGR image."""
         rgb = np.ascontiguousarray(image[:, :, ::-1])
         tensor = torch.from_numpy(rgb).to(self.device).permute(2, 0, 1).float() / 255
-        output = self.network.extract(tensor, resize=None)
-        raw = output["keypoints"][0].cpu().numpy().astype(np.float64)
-        descriptors = output["descriptors"][0].cpu().numpy().astype(np.float32)
+        with autocast(self.device, self.use_amp):
+            output = self.network.extract(tensor, resize=self.resize)
+        raw = output["keypoints"][0].float().cpu().numpy().astype(np.float64)
+        descriptors = output["descriptors"][0].float().cpu().numpy().astype(np.float32)
         return Features(
             keypoints=self.camera.undistort_points(raw),
             raw_keypoints=raw,
@@ -64,18 +66,25 @@ class LightGlueMatcher(DescriptorMatcher):
     """
 
     def __init__(
-        self, max_distance: float = 0.8, ratio: float = 0.9, filter_threshold: float = 0.1
+        self,
+        max_distance: float = 0.8,
+        ratio: float = 0.9,
+        filter_threshold: float = 0.1,
+        use_amp: bool = True,
     ) -> None:
         super().__init__(max_distance, ratio)
+        self.device = pick_device()
+        self.use_amp = use_amp
         self.network = LightGlue(features="aliked", filter_threshold=filter_threshold)
-        self.network = self.network.eval().to(_pick_device())
+        self.network = self.network.eval().to(self.device)
 
     @torch.inference_mode()
     def match(self, a: Features, b: Features, gate: EpipolarGate | None = None) -> np.ndarray:
         """Match two images, then drop pairs that the gate forbids."""
         if len(a) == 0 or len(b) == 0:
             return NO_MATCHES
-        output = self.network({"image0": a.cache, "image1": b.cache})
+        with autocast(self.device, self.use_amp):
+            output = self.network({"image0": a.cache, "image1": b.cache})
         matches = output["matches"][0].cpu().numpy().astype(np.int64)
         if gate is not None:
             rows, cols = matches.T
