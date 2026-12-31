@@ -60,6 +60,8 @@ class SlamMap:
         self.found_count = np.empty(0, int)  # frames in which it was matched
         self.created_by = np.empty(0, int)  # keyframe ID
         self.replaced_by = np.empty(0, int)  # NO_POINT unless merged into another point
+        self._capacity = 0
+        self._buffers: dict[str, np.ndarray] = {}
 
     @property
     def num_points(self) -> int:
@@ -88,21 +90,51 @@ class SlamMap:
         count, first_id = len(positions), len(self.positions)
         ids = np.arange(first_id, first_id + count)
         features = keyframe.features
-        directions = positions - keyframe.center_w
-        distances = np.linalg.norm(directions, axis=1)
         descriptors = features.descriptors[feature_indices]
         if self.descriptors is None:
             self.descriptors = descriptors[:0]
-        self.positions = np.vstack([self.positions, positions])
-        self.descriptors = np.vstack([self.descriptors, descriptors])
-        self.colors = np.vstack([self.colors, features.colors[feature_indices]])
-        self.normals = np.vstack([self.normals, directions / distances[:, None]])
-        self.world_sizes = np.r_[self.world_sizes, features.sizes[feature_indices] * distances]
-        self.alive = np.r_[self.alive, np.ones(count, bool)]
-        self.visible_count = np.r_[self.visible_count, np.ones(count, int)]
-        self.found_count = np.r_[self.found_count, np.ones(count, int)]
-        self.created_by = np.r_[self.created_by, np.full(count, keyframe.id)]
-        self.replaced_by = np.r_[self.replaced_by, np.full(count, NO_POINT)]
+        if count == 0:
+            return ids
+        directions = positions - keyframe.center_w
+        distances = np.linalg.norm(directions, axis=1)
+        needed = first_id + count
+        buffers_match = bool(self._buffers) and all(
+            getattr(self, name).base is buf for name, buf in self._buffers.items()
+        )
+        if needed > self._capacity or not buffers_match:
+            new_capacity = max(needed, 2 * max(self._capacity, first_id), 1024)
+            new_buffers = {
+                "positions": np.empty((new_capacity, 3), dtype=self.positions.dtype),
+                "descriptors": np.empty(
+                    (new_capacity, *descriptors.shape[1:]), dtype=descriptors.dtype
+                ),
+                "colors": np.empty((new_capacity, 3), dtype=self.colors.dtype),
+                "normals": np.empty((new_capacity, 3), dtype=self.normals.dtype),
+                "world_sizes": np.empty(new_capacity, dtype=self.world_sizes.dtype),
+                "alive": np.empty(new_capacity, dtype=self.alive.dtype),
+                "visible_count": np.empty(new_capacity, dtype=self.visible_count.dtype),
+                "found_count": np.empty(new_capacity, dtype=self.found_count.dtype),
+                "created_by": np.empty(new_capacity, dtype=self.created_by.dtype),
+                "replaced_by": np.empty(new_capacity, dtype=self.replaced_by.dtype),
+            }
+            if first_id:
+                for name, buf in new_buffers.items():
+                    buf[:first_id] = getattr(self, name)
+            self._buffers = new_buffers
+            self._capacity = new_capacity
+        end = slice(first_id, needed)
+        self._buffers["positions"][end] = positions
+        self._buffers["descriptors"][end] = descriptors
+        self._buffers["colors"][end] = features.colors[feature_indices]
+        self._buffers["normals"][end] = directions / distances[:, None]
+        self._buffers["world_sizes"][end] = features.sizes[feature_indices] * distances
+        self._buffers["alive"][end] = True
+        self._buffers["visible_count"][end] = 1
+        self._buffers["found_count"][end] = 1
+        self._buffers["created_by"][end] = keyframe.id
+        self._buffers["replaced_by"][end] = NO_POINT
+        for name, buf in self._buffers.items():
+            setattr(self, name, buf[:needed])
         return ids
 
     def refresh_appearance(self, keyframe: KeyFrame) -> None:
@@ -162,6 +194,8 @@ class SlamMap:
         self.found_count = np.r_[self.found_count, other.found_count]
         self.created_by = np.r_[self.created_by, other.created_by + keyframe_offset]
         self.replaced_by = np.r_[self.replaced_by, replaced_by]
+        self._capacity = 0
+        self._buffers = {}
         return point_offset
 
     def resolve(self, ids: np.ndarray) -> np.ndarray:
@@ -180,7 +214,8 @@ class SlamMap:
         """Number of keyframes that see each point, indexed by point ID."""
         counts = np.zeros(len(self.positions), int)
         for keyframe in self.keyframes.values():
-            counts[keyframe.point_ids[keyframe.tracked]] += 1
+            ids = keyframe.point_ids
+            counts[ids[ids != NO_POINT]] += 1
         return counts
 
     def shared_points(self, ids: np.ndarray) -> dict[int, int]:

@@ -170,3 +170,16 @@ def test_nearest_distances_equal_the_minimum_of_all_distances(count):
     unit /= np.linalg.norm(unit, axis=1, keepdims=True)
     expected = pairwise_distances(unit[:20], unit[20:]).min(axis=1)
     np.testing.assert_array_equal(nearest_distances(unit[:20], unit[20:]), expected)
+
+
+def test_match_projected_caches_kdtree():
+    descriptors = random_descriptors(20, seed=2)
+    rng = np.random.default_rng(2)
+    keypoints = rng.uniform(0, 200, (20, 2))
+    image = features(descriptors, keypoints)
+    assert "kdtree" not in image.cache
+    matcher = DescriptorMatcher()
+    matcher.match_projected(descriptors, keypoints, np.ones(20), 5.0, image)
+    first_tree = image.cache["kdtree"]
+    matcher.match_projected(descriptors, keypoints, np.ones(20), 5.0, image)
+    assert image.cache["kdtree"] is first_tree

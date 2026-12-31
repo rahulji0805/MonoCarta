@@ -1,12 +1,18 @@
 """Explains what tracking did in each frame, and why the camera was lost. It only observes."""
 
+from __future__ import annotations
+
 import csv
 from collections.abc import Iterable
 from dataclasses import dataclass, field
 from enum import Enum
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import numpy as np
+
+if TYPE_CHECKING:
+    from monocarta.system import FrameResult
 
 NO_ROWS = np.empty(0, int)
 
@@ -103,7 +109,7 @@ class TrackingLog:
     def __init__(self) -> None:
         self.rows: list[FrameRow] = []
 
-    def add(self, result: "FrameResult") -> None:  # noqa: F821  (system.py imports this module)
+    def add(self, result: FrameResult) -> None:
         """Copy the numbers of a processed frame."""
         report, frame = result.report, result.frame
         self.rows.append(
