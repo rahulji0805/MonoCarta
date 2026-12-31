@@ -76,6 +76,7 @@ def explain_failure(output: list[str]) -> str:
             return match.group(1)
     if not lines:
         return "the program ended without a message"
+    # The last line of a traceback starts with the type of the error, which helps nobody here.
     return re.sub(r"^[\w.]*(?:Error|Exception): ", "", lines[-1])
 
 
@@ -150,7 +151,7 @@ def can_use_learned_features() -> bool:
     """True if the optional packages are installed and there is an NVIDIA GPU."""
     if find_spec("torch") is None or find_spec("lightglue") is None:
         return False
-    import torch
+    import torch  # a slow import, so only when needed
 
     return torch.cuda.is_available()
 

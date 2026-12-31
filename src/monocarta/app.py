@@ -35,7 +35,7 @@ from monocarta.quickstart import (
 try:
     import tkinter as tk
     from tkinter import filedialog, ttk
-except ImportError:
+except ImportError:  # some systems package it separately from Python
     tk = None
 
 OUTPUT = WORKSPACE / "runs" / "app"
@@ -248,7 +248,7 @@ class StartScreen:
                 encoding="utf-8",
                 errors="replace",
             )
-            if self.stopped:
+            if self.stopped:  # Stop was pressed while the program was starting
                 self._send_stop()
             with open(folder / "log.txt", "w", encoding="utf-8") as log:
                 for line in self.process.stdout:
@@ -296,6 +296,7 @@ class StartScreen:
     def _set_running(self, running: bool) -> None:
         self.box.configure(state="disabled" if running else "readonly")
         self.open_button.configure(state="disabled" if running else "normal")
+        # Examples bring their own camera; a profile only makes sense for one's own video.
         own_video = self.video is not None
         self.camera_box.configure(
             state="readonly" if own_video and not running else "disabled",
@@ -306,7 +307,7 @@ class StartScreen:
         export = self.switches["export"].get()
         for name, box in self.switch_boxes.items():
             usable = not running and (name == "export" or export)
-            if name == "mesh":
+            if name == "mesh":  # it is made from the detailed view, which needs a GPU
                 usable = usable and self.has_mesh and self.has_gpu is not False
             box.configure(state="normal" if usable else "disabled")
         has_results = self.results is not None and self.results.is_dir()

@@ -53,7 +53,7 @@ class WebcamSource:
         except BaseException:
             self._capture.release()
             raise
-        self.capture_size = image.shape[1], image.shape[0]
+        self.capture_size = image.shape[1], image.shape[0]  # what the camera really delivers
 
     def __iter__(self) -> Iterator[Frame]:
         if self._thread is not None or self._stopped.is_set():
@@ -70,7 +70,7 @@ class WebcamSource:
                     return
                 image, arrived = item
                 start = arrived if start is None else start
-                timestamp = max(arrived - start, previous + 1e-6)
+                timestamp = max(arrived - start, previous + 1e-6)  # must increase
                 yield Frame(index, timestamp, shrink(image, self.width))
                 previous = timestamp
                 index += 1
@@ -82,7 +82,7 @@ class WebcamSource:
         """End the iteration after the current frame. May be called from anywhere, repeatedly."""
         self._stopped.set()
         if self._thread is None:
-            self._capture.release()
+            self._capture.release()  # otherwise the reading thread does this when it ends
         # No lock here: this may run in a signal handler that has interrupted the owner of it.
 
     def _take_newest(self) -> tuple[np.ndarray, float] | None:

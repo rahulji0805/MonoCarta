@@ -46,6 +46,7 @@ def build_mesh(
     points: np.ndarray, colors: np.ndarray, centers_w: np.ndarray, config: MeshConfig | None = None
 ) -> Mesh:
     """Mesh of a cloud (N, 3) that was seen from the camera centres (M, 3)."""
+    # Imported here because scikit-image is optional.
     from skimage.measure import marching_cubes
 
     config = config or MeshConfig()
@@ -101,7 +102,7 @@ def estimate_normals(
 ) -> np.ndarray:
     """Unit normals (N, 3) from a plane through the neighbours, turned towards the cameras."""
     normals = np.empty_like(points, dtype=np.float64)
-    for start in range(0, len(points), 100_000):
+    for start in range(0, len(points), 100_000):  # in parts, to limit the memory
         part = slice(start, start + 100_000)
         around = points[tree.query(points[part], k=neighbours, workers=-1)[1]]
         centered = around - around.mean(axis=1, keepdims=True)

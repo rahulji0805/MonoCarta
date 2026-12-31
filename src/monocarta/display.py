@@ -69,6 +69,7 @@ class DisplayCloud:
         )
         good = found1 & found2 & np.all(np.isfinite(points_w), axis=1)
         points_w = np.where(good[:, None], points_w, 0.0)
+        # The third view did not take part in the triangulation, so it is a real check.
         views = ((keyframe, pixels), (partners[0], pixels1), (partners[1], pixels2))
         for view, observed in views:
             errors = reprojection_error(self.camera, view.T_cw, points_w, observed)
@@ -161,6 +162,7 @@ def fit_floor(points_w: np.ndarray, centers_w: np.ndarray, seed: int = 0) -> np.
     up = np.linalg.svd(on_plane - origin, full_matrices=False)[2][2]
     if np.median((centers_w - origin) @ up) < 0:
         up = -up
+    # Keep the first camera's direction towards the scene as the horizontal reference.
     forward = origin - centers_w[0]
     forward = forward - (forward @ up) * up
     forward = forward / np.linalg.norm(forward)

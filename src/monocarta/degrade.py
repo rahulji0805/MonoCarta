@@ -7,7 +7,8 @@ import numpy as np
 
 from monocarta.sources import Frame, FrameSource
 
-LIGHT_FACTORS = (1.0, 0.4, 0.15, 0.06, 0.025)  # level 0 is unchanged; share of original light
+# Four fixed levels. Level 0 means unchanged.
+LIGHT_FACTORS = (1.0, 0.4, 0.15, 0.06, 0.025)  # share of the original light
 FULL_WELL = 2000.0  # electrons at white: a small sensor at short exposure
 READ_NOISE = 4.0  # electrons, standard deviation
 GAMMA = 2.2  # display gamma, removed to get linear light
@@ -18,7 +19,7 @@ class DegradedSource:
     """Wraps a source and degrades every frame. The same seed gives the same images."""
 
     source: FrameSource
-    kind: str
+    kind: str  # only "dark" so far
     level: int  # 0 to 4
     seed: int = 0
 

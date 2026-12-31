@@ -37,7 +37,6 @@ class LoopConfig:
     min_keyframe_gap: int = 20  # keyframe IDs between the two visits
     candidates: int = 3
     min_vote_ratio: float = 0.3  # relative to the best overlapping keyframe
-    min_global_similarity: float = 0.20  # cosine floor when global descriptors are attached
     min_ransac_inliers: int = 20
     min_total_matches: int = 50  # after searching the whole old neighbourhood
     min_common_points: int = 15  # points known to both parts of the map, for the scale
@@ -172,32 +171,18 @@ class LoopCloser:
     ) -> LoopMatch | None:
         """Find the place of the keyframe among keyframes of `old_map`, often the same map."""
         neighbours = [slam_map.keyframes[k] for k in connected if k != keyframe.id][:5]
-        using_global = _has_global_descriptors(keyframe, old + neighbours)
-        votes = self._votes(keyframe, old, use_global=using_global)
+        votes = self._votes(keyframe, old)
         # How many votes an overlap yields depends on the scene, so neighbours set the bar.
-        bar = self.config.min_vote_ratio * self._votes(
-            keyframe, neighbours, use_global=using_global
-        ).max(initial=0)
-        floor = (
-            self.config.min_global_similarity if using_global else self.config.min_ransac_inliers
-        )
+        bar = self.config.min_vote_ratio * self._votes(keyframe, neighbours).max(initial=0)
         for index in np.argsort(-votes)[: self.config.candidates]:
-            if votes[index] < max(bar, floor):
+            if votes[index] < max(bar, self.config.min_ransac_inliers):
                 break
             match = self._verify(slam_map, keyframe, old_map, old[index])
             if match is not None:
                 return match
         return None
 
-    def _votes(
-        self, keyframe: KeyFrame, others: list[KeyFrame], use_global: bool | None = None
-    ) -> np.ndarray:
-        if use_global is None:
-            use_global = _has_global_descriptors(keyframe, others)
-        if use_global:
-            query = keyframe.features.cache["global_descriptor"]
-            other_vecs = np.stack([k.features.cache["global_descriptor"] for k in others])
-            return np.clip(other_vecs @ query, 0.0, 1.0)
+    def _votes(self, keyframe: KeyFrame, others: list[KeyFrame]) -> np.ndarray:
         descriptors = [k.features.descriptors[k.tracked] for k in others]
         return self.matcher.similarity_votes(keyframe.features, descriptors)
 
@@ -225,6 +210,7 @@ class LoopCloser:
         if solution is None or np.count_nonzero(solution[1]) < self.config.min_ransac_inliers:
             return None
 
+        # A true loop explains many of the points around the old keyframe.
         known = current.point_ids if old_map is slam_map else np.empty(0, int)
         ids, indices = self._search_neighbourhood(old_map, current, old, solution[0], known)
         solution = self._locate(old_map, current, ids, indices)
@@ -328,6 +314,7 @@ class LoopCloser:
         duplicates = current_ids[first]
         clean = ~np.isin(duplicates, old_ids)
         slam_map.merge_points(duplicates[clean], old_ids[clean])
+        # The two visits now coincide, so their remaining duplicates can be merged too.
         recent = [slam_map.keyframes[k] for k in list(slam_map.shared_points(current.point_ids))]
         around_old = list(slam_map.shared_points(old.point_ids))[:8]
         for keyframe in recent[:8]:
@@ -335,14 +322,6 @@ class LoopCloser:
                 if old_id != keyframe.id:
                     mapper.fuse(slam_map, source=slam_map.keyframes[old_id], target=keyframe)
         optimize_map(self.camera, slam_map, list(slam_map.keyframes), [], self.config.ba_iterations)
-
-
-def _has_global_descriptors(keyframe: KeyFrame, others: list[KeyFrame]) -> bool:
-    return (
-        bool(others)
-        and keyframe.features.cache.get("global_descriptor") is not None
-        and all(k.features.cache.get("global_descriptor") is not None for k in others)
-    )
 
 
 def _between_worlds(current: KeyFrame, match: LoopMatch) -> Sim3:
@@ -384,6 +363,7 @@ def correct_drift(
         owner[ids[owner[ids] == -1]] = row
     point_ids = point_ids[owner[point_ids] >= 0]
     rows = owner[point_ids]
+    # Points keep their place relative to the keyframe that owns them, up to its new scale.
     points_cam = (
         np.einsum("nij,nj->ni", poses[rows, :3, :3], slam_map.positions[point_ids])
         + poses[rows, :3, 3]

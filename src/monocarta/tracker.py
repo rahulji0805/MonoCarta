@@ -2,7 +2,6 @@
 
 from dataclasses import dataclass
 
-import cv2
 import numpy as np
 
 from monocarta.camera import Camera
@@ -40,7 +39,6 @@ class Tracker:
         self.config = config
         self.last_frame: TrackedFrame | None = None
         self.velocity = np.eye(4)  # T_current_last, assumed equal for the next frame
-        self.last_dt: float | None = None
         self.report = TrackingReport()  # what happened in the last frame; only for display
 
     def track(self, frame: TrackedFrame, slam_map: SlamMap, reference: KeyFrame) -> bool:
@@ -49,8 +47,7 @@ class Tracker:
         last = self.last_frame
         last.point_ids = slam_map.resolve(last.point_ids)
         local_ids = self.local_point_ids(slam_map, last.point_ids)
-        dt = frame.timestamp - last.timestamp
-        predicted = _scale_velocity(self.velocity, dt, self.last_dt) @ last.T_cw
+        predicted = self.velocity @ last.T_cw
 
         method = "prediction"
         found = self._track_from_prediction(frame, slam_map, local_ids, predicted)
@@ -62,7 +59,6 @@ class Tracker:
             found = self._track_local_map(frame, slam_map, self.config.min_inliers)
         if found:
             self.velocity = frame.T_cw @ invert_pose(last.T_cw)
-            self.last_dt = dt if dt > 0 else None
             self.last_frame = frame
             self.report.succeed(method)
         else:
@@ -88,7 +84,6 @@ class Tracker:
             ):
                 self.last_frame = frame
                 self.velocity = np.eye(4)
-                self.last_dt = None
                 self.report.succeed("relocalization")
                 self.report.relocalized_with = keyframe.id
                 return slam_map, keyframe
@@ -219,20 +214,6 @@ class Tracker:
     def _assign(frame: TrackedFrame, matches: np.ndarray) -> None:
         frame.point_ids = np.full(len(frame.features), NO_POINT)
         frame.point_ids[matches[:, 1]] = matches[:, 0]
-
-
-def _scale_velocity(velocity: np.ndarray, dt: float, last_dt: float | None) -> np.ndarray:
-    """Scale relative pose by dt / last_dt for variable-FPS videos."""
-    if last_dt is None or dt <= 0:
-        return velocity
-    ratio = float(np.clip(dt / last_dt, 0.25, 4.0))
-    if abs(ratio - 1.0) < 0.05:
-        return velocity
-    rvec = cv2.Rodrigues(velocity[:3, :3])[0] * ratio
-    scaled = np.eye(4)
-    scaled[:3, :3] = cv2.Rodrigues(rvec)[0]
-    scaled[:3, 3] = velocity[:3, 3] * ratio
-    return scaled
 
 
 def predict_view(

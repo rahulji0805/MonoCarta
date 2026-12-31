@@ -90,13 +90,18 @@ class SlamMap:
         count, first_id = len(positions), len(self.positions)
         ids = np.arange(first_id, first_id + count)
         features = keyframe.features
-        directions = positions - keyframe.center_w
-        distances = np.linalg.norm(directions, axis=1)
         descriptors = features.descriptors[feature_indices]
         if self.descriptors is None:
             self.descriptors = descriptors[:0]
+        if count == 0:
+            return ids
+        directions = positions - keyframe.center_w
+        distances = np.linalg.norm(directions, axis=1)
         needed = first_id + count
-        if needed > self._capacity or self.positions.base is not self._buffers.get("positions"):
+        buffers_match = bool(self._buffers) and all(
+            getattr(self, name).base is buf for name, buf in self._buffers.items()
+        )
+        if needed > self._capacity or not buffers_match:
             new_capacity = max(needed, 2 * max(self._capacity, first_id), 1024)
             new_buffers = {
                 "positions": np.empty((new_capacity, 3), dtype=self.positions.dtype),

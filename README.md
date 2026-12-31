@@ -24,7 +24,7 @@ GPS and no markers.
 - **Goes on after getting lost:** it starts a new map, and joins it with the first one when it sees a
   known place again
 - **Says why it got lost:** every frame without a pose has a reason
-- **Three frontends:** classic ORB features on the CPU, learned ALIKED + LightGlue on the GPU, or experimental XFeat (`--frontend xfeat`, requires PyTorch)
+- **Two frontends:** classic ORB features on the CPU, or learned ALIKED + LightGlue on the GPU
 - **Written to be read:** tracking, mapping, bundle adjustment and loop closure are implemented
   here in short Python functions
 - **Measured, not claimed:** every number comes from a benchmark that one command repeats
@@ -380,7 +380,6 @@ Everything can also be run with a config file. Put `uv run python` before each c
 | Run with the live viewer | `apps/run_slam.py --config configs/tum_fr1_desk.yaml --viewer --display-cloud` |
 | End with the detailed view | `apps/run_slam.py --config configs/tum_fr1_desk.yaml --viewer --detailed` |
 | Choose learned features | `apps/run_slam.py --config configs/tum_fr1_desk.yaml --frontend aliked_lightglue` |
-| Choose XFeat (experimental) | `apps/run_slam.py --config configs/tum_fr1_desk.yaml --frontend xfeat` |
 | Record an MP4 and a GIF | `apps/record_demo.py --config configs/tum_fr1_desk.yaml` |
 | Calibrate a camera | `apps/calibrate.py board.mp4 --corners 9x6 --save NAME` |
 | Run on any video | `apps/run_slam.py --video room.mp4 --viewer` |
@@ -405,9 +404,6 @@ MonoCarta/
 │   ├── camera.py           camera model and lens distortion
 │   ├── features.py         ORB features, spread evenly over the image
 │   ├── learned.py          ALIKED features and LightGlue matching
-│   ├── xfeat.py            optional XFeat features and matching (experimental)
-│   ├── place.py            optional EigenPlaces global descriptors (experimental)
-│   ├── _torch.py           shared device selection and FP16 autocast helper
 │   ├── matching.py         descriptor matching on the CPU or with CUDA
 │   ├── geometry.py         poses, triangulation, Sim(3)
 │   ├── initializer.py      the first map, from two views
@@ -512,16 +508,6 @@ Methods used: ALIKED (Zhao et al., 2023), [LightGlue](https://github.com/cvg/Lig
 (2000), scale-aware loop closure after Strasdat et al. (2010), and the
 [TUM RGB-D benchmark](https://cvg.cit.tum.de/data/datasets/rgbd-dataset) (Sturm et al., 2012).
 
-## Fork changes
-
-This fork (`Bored008/MonoCarta`, based on `rahulji0805/MonoCarta` `v0.1.0`) adds:
-
-- **Hot-path optimizations:** cached `cKDTree` lookups in `matching.py`, geometric capacity growth and masked `observation_counts` in `map.py`, a reused lock-guarded `ThreadPoolExecutor` in `optimizer.py`, precomputed `T_wc` and masked source selection in `dense.py`, `dt`-scaled velocity prediction in `tracker.py`, and shared FP16 CUDA autocast in `_torch.py`.
-- **Optional experimental hooks:** `--frontend xfeat` (`xfeat.py`, Apache-2.0) and `EigenPlacesExtractor` (`place.py`, MIT) with pinned `torch.hub` commit refs. `loop.py` scores global descriptors consistently across candidates and neighbours when present and falls back to local descriptor voting otherwise. `learned.py` passes only `keypoints`, `descriptors`, and `image_size` to `LightGlue`.
-- **Cleanup and verification:** removed narration and stale comments, replaced `# noqa: F821` in `diagnostics.py` with `TYPE_CHECKING`, and added unit tests in `tests/test_phase2.py`.
-
-`xfeat` and `EigenPlaces` are not yet benchmarked, wired into `pyproject.toml` extras, or added to `scripts/benchmark.py` and `quickstart.py`.
-
 ## Development
 
 ```bash
@@ -534,6 +520,5 @@ the targets, met or not, are in [docs/design.md](docs/design.md).
 
 ## License
 
-[Apache-2.0](LICENSE). Based on [rahulji0805/MonoCarta](https://github.com/rahulji0805/MonoCarta).
-ALIKED (BSD-3-Clause), LightGlue (Apache-2.0), XFeat (Apache-2.0), and EigenPlaces (MIT) are
-downloaded, not included. The datasets have their own terms.
+[Apache-2.0](LICENSE). ALIKED (BSD-3-Clause) and LightGlue (Apache-2.0) are downloaded, not
+included. The datasets have their own terms.

@@ -145,6 +145,7 @@ class DescriptorMatcher:
         order = np.lexsort((distances, points))
         points, candidates, distances = points[order], candidates[order], distances[order]
         is_best = np.r_[True, points[1:] != points[:-1]][: len(points)]
+        # After sorting, the runner-up of a point directly follows its best candidate.
         has_second = np.r_[~is_best[1:], False][: len(points)]
         second = np.where(has_second, np.r_[distances[1:], np.inf][: len(points)], np.inf)
         keep = is_best & (distances <= self.max_distance) & (distances < self.ratio * second)
@@ -178,6 +179,7 @@ def pairwise_distances(a: np.ndarray, b: np.ndarray) -> np.ndarray:
         # bits subtract 1. So dot = bits - 2 * hamming, and BLAS does the heavy work.
         signs_a, signs_b = _bits_as_signs(a), _bits_as_signs(b)
         return (signs_a.shape[1] - signs_a @ signs_b.T) / 2
+    # For unit vectors |a - b|^2 = 2 - 2 a.b
     return np.sqrt(np.maximum(2.0 - 2.0 * (a @ b.T), 0.0))
 
 
